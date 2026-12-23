@@ -51,9 +51,12 @@
     }
   }
   function setStyle(el, name, value) {
+    const current = el.style.getPropertyValue(name);
     if (value == null) {
-      el.style.removeProperty(name);
-    } else {
+      if (current) {
+        el.style.removeProperty(name);
+      }
+    } else if (current !== value) {
       el.style.setProperty(name, value);
     }
   }

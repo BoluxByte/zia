@@ -1425,6 +1425,7 @@
       }
     };
     const trackCopy = (node) => {
+      ensureProxyObserver();
       liveCopies.add(node);
       node.remove = function () {
         dropCopy(this);
@@ -2625,15 +2626,23 @@
         sweepLeftovers();
       }
     }, true);
-    new MutationObserver((records) => {
-      for (const record of records) {
-        for (const node of record.addedNodes) {
-          if (node.nodeType === 1 && node.hasAttribute("zia-essential-proxy") && !liveCopies.has(node)) {
-            dropCopy(node);
+    let proxyObserver = null;
+    const ensureProxyObserver = () => {
+      if (proxyObserver) {
+        return;
+      }
+      proxyObserver = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.nodeType === 1 && node.hasAttribute("zia-essential-proxy") && !liveCopies.has(node)) {
+              dropCopy(node);
+            }
           }
         }
-      }
-    }).observe(document.getElementById("navigator-toolbox") || document.documentElement, { childList: true, subtree: true });
+      });
+      proxyObserver.observe(document.getElementById("navigator-toolbox") || document.documentElement, { childList: true, subtree: true });
+      window.addEventListener("unload", () => proxyObserver?.disconnect(), { once: true });
+    };
 
     // Zen's placeholder for a tab dragged over the essentials is a cell, and Zen sets the
     // grid's columns by cell count (eight essentials and it went three to a row) but shifts

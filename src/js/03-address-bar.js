@@ -517,11 +517,12 @@
     }
     // At the bottom, the opened pop-up is pinned by its bottom edge to where
     // the closed bar sits, so it grows upwards instead of off the screen.
+    // Scoped to #urlbar (not :root) so Stylo only restyles #urlbar instead of the whole window.
     const bar = urlbar.getBoundingClientRect();
     if (bar.width) {
-      root.style.setProperty("--zia-url-left", `${Math.round(bar.left)}px`);
-      root.style.setProperty("--zia-url-width", `${Math.round(bar.width)}px`);
-      root.style.setProperty("--zia-url-bottom", `${Math.round(window.innerHeight - bar.bottom)}px`);
+      setStyle(urlbar, "--zia-url-left", `${Math.round(bar.left)}px`);
+      setStyle(urlbar, "--zia-url-width", `${Math.round(bar.width)}px`);
+      setStyle(urlbar, "--zia-url-bottom", `${Math.round(window.innerHeight - bar.bottom)}px`);
     }
     const title = document.getElementById("zia-url-title");
     const input = urlbar.querySelector(".urlbar-input");
@@ -554,8 +555,10 @@
     if ((urlbar?.getAttribute("zen-floating-urlbar") === "true" && !urlbarAtBottom()) || single) {
       openOffset = 0;
       openOffsetX = 0;
-      root.style.setProperty("--zia-urlbar-open-offset", "0px");
-      root.style.setProperty("--zia-urlbar-open-offset-x", "0px");
+      if (urlbar) {
+        setStyle(urlbar, "--zia-urlbar-open-offset", "0px");
+        setStyle(urlbar, "--zia-urlbar-open-offset-x", "0px");
+      }
       return;
     }
     if (!urlbar?.hasAttribute("breakout-extend")) {
@@ -587,18 +590,18 @@
       !Services.prefs.getBoolPref("zia.urlbar.center-text.pop-up-left", false);
     if (!openedByClick && openOffsetX) {
       openOffsetX = 0;
-      root.style.setProperty("--zia-urlbar-open-offset-x", "0px");
+      setStyle(urlbar, "--zia-urlbar-open-offset-x", "0px");
     }
     if (openedByClick && inputRect?.width) {
       const dx = centred ? -openOffsetX : closedTextRect.left - inputRect.left;
       const dy = closedTextRect.centerY - (inputRect.top + inputRect.height / 2);
       if (Math.abs(dx) > 0.5) {
         openOffsetX += dx;
-        root.style.setProperty("--zia-urlbar-open-offset-x", `${openOffsetX}px`);
+        setStyle(urlbar, "--zia-urlbar-open-offset-x", `${openOffsetX}px`);
       }
       if (Math.abs(dy) > 0.5) {
         openOffset += dy;
-        root.style.setProperty("--zia-urlbar-open-offset", `${openOffset}px`);
+        setStyle(urlbar, "--zia-urlbar-open-offset", `${openOffset}px`);
       }
       if (!urlbarAtBottom()) {
         keepOpenedUrlbarInWindow(urlbar);
@@ -607,13 +610,15 @@
       return;
     }
 
-    const top = urlbar.getBoundingClientRect().top;
-    const diff = desiredOpenTop() - top;
+    const box = urlbar.getBoundingClientRect();
+    const diff = desiredOpenTop() - box.top;
     if (Math.abs(diff) > 0.5) {
       openOffset += diff;
-      root.style.setProperty("--zia-urlbar-open-offset", `${openOffset}px`);
+      setStyle(urlbar, "--zia-urlbar-open-offset", `${openOffset}px`);
+      reachWindowTop(urlbar, box.top + diff);
+    } else {
+      reachWindowTop(urlbar, box.top);
     }
-    reachWindowTop(urlbar);
   }
 
   // Moved to keep the text where it was, the pop-up stays inside the window: with the page
@@ -631,26 +636,43 @@
     setStyle(urlbar, "--zia-pop-trim-top", dy > 0.5 ? `${dy}px` : null);
     if (Math.abs(dx) > 0.5) {
       openOffsetX += dx;
-      root.style.setProperty("--zia-urlbar-open-offset-x", `${openOffsetX}px`);
+      setStyle(urlbar, "--zia-urlbar-open-offset-x", `${openOffsetX}px`);
     }
   }
 
   // The pop-up at the top of the window reaches up to its top edge, as Dia's does: it stopped
   // the card's gap short of it. Its background grows up into that gap, so the address and
   // the results stay where they are. Not at the bottom, in the sidebar or floating.
-  function reachWindowTop(urlbar) {
-    const top = urlbar.getBoundingClientRect().top;
+  function reachWindowTop(urlbar, knownTop = null) {
+    const top = knownTop !== null ? knownTop : urlbar.getBoundingClientRect().top;
     const reach = !urlbarAtBottom() && top > 0 && top < 24 ? top : 0;
     setStyle(urlbar, "--zia-pop-reach-top", reach ? `${reach}px` : null);
   }
 
+  let alignUrlbarRaf = 0;
+  let alignUrlbarTimer1 = 0;
+  let alignUrlbarTimer2 = 0;
+
   function alignOpenedUrlbarSoon() {
+    if (alignUrlbarRaf) {
+      cancelAnimationFrame(alignUrlbarRaf);
+      alignUrlbarRaf = 0;
+    }
+    clearTimeout(alignUrlbarTimer1);
+    clearTimeout(alignUrlbarTimer2);
     // Straight away, before the opened bar is first drawn, so the text doesn't
-    // visibly jump; the later passes only catch late layout changes.
+    // visibly jump; skip follow-up passes when the bar just closed.
     alignOpenedUrlbar();
-    requestAnimationFrame(alignOpenedUrlbar);
-    setTimeout(alignOpenedUrlbar, 60);
-    setTimeout(alignOpenedUrlbar, 200);
+    const urlbar = gURLBar.textbox || document.getElementById("urlbar");
+    if (!urlbar?.hasAttribute("breakout-extend")) {
+      return;
+    }
+    alignUrlbarRaf = requestAnimationFrame(() => {
+      alignUrlbarRaf = 0;
+      alignOpenedUrlbar();
+    });
+    alignUrlbarTimer1 = setTimeout(alignOpenedUrlbar, 60);
+    alignUrlbarTimer2 = setTimeout(alignOpenedUrlbar, 200);
   }
 
   // Restarts a CSS animation keyed on an attribute, then clears it.

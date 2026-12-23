@@ -383,7 +383,15 @@
         }
       }).observe(results, { childList: true, subtree: true, characterData: true });
 
-      new MutationObserver(() => fitPopoverBottom()).observe(urlbar, {
+      new MutationObserver(() => {
+        if (urlbar.hasAttribute("breakout-extend")) {
+          fitPopoverBottom();
+        } else {
+          setFlag("zia-pop-scrolls", false);
+          setStyle(urlbar, "--zia-pop-bottom-trim", null);
+          setStyle(urlbar, "--zia-pop-reach-bottom", null);
+        }
+      }).observe(urlbar, {
         attributes: true,
         attributeFilter: ["breakout-extend"],
       });

@@ -4,6 +4,19 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.123.1] — 2026-12-23
+
+### Runtime Performance (Profiled on Zen 1.27.1b / Gecko 162)
+
+- **Scoped site-color & address-bar CSS variables off `:root`** (`01-site-colour.js`, `00-variables.css`, `03-address-bar.js`, `00-core.js`): Moved `--zia-site-bg`, `--zia-light-ink`, `--zia-dark-ink`, and `--zia-urlbar-hover-bg` onto `#zen-appcontent-wrapper` / `#nav-bar`, and `--zia-url-*` layout vars onto `#urlbar`, cutting site-color toolbar restyle cost by **5.9×** (8.10 ms → 1.37 ms) and eliminating full-window `:root` re-cascades. Added dirty-checking to `setStyle()`.
+- **Eliminated forced layout thrashing on tab switches and folder toggles** (`06-tab-animations-and-folder-bounce.js`, `07-sidebar-edges.js`, `29-start.js`, `25c-space-essentials-room.js`):
+  - Guarded `keepSeparatorWhenPinsTuck()`'s `ResizeObserver` so it no longer reads `getBoundingClientRect()` when pinned tabs aren't collapsed.
+  - Skipped `alignFolderBottoms()` layout reads for folders without nested subfolders and removed the `TabSelect` edge-align listener.
+  - Reused `containerHeight` across `springFolderAnimation()` and `holdFolderContents()`, skipped redundant close probes on normal folders, and computed fallback `marginTop` `pixelSteps` lazily.
+  - Coalesced `watchEdgeGlow()` into a single animation frame, tracked `lastNoGlow` instead of querying the whole document, and fast-returned for tabs inside folders.
+  - Narrowed `spaceObs` to `zen-workspace[active]` with rAF coalescing (66.8 ms / 69 fires → 0.01 ms / 1 fire).
+- **Reduced hot-path allocations & observer churn** (`01-site-colour.js`, `14-address-pop-up.js`, `26-copy-link.js`, `27-hover-cards.js`, `28-tab-dragging.js`, `28h-sidebar-panels.js`, `28o-tooltips.js`, `28p-address-bar-commands.js`): Cached `fallbackColor()`, `chromeBackdrop()`, `darkSchemeQuery`, hover-card metrics/icons, and workspace urlbar actions; reused sampling/thumbnail canvases; raised `SCROLL_SAMPLE_INTERVAL` to 120 ms; avoided `fitPopoverBottom()` on urlbar close; lazily attached drag-proxy observer; skipped hidden sidebar-panel measurement; and fast-skipped `.tabbrowser-tab` in `tipObs`.
+
 ## [2.123.0] — 2026-12-23
 
 ### Security & Privacy

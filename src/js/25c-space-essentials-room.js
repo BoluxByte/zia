@@ -34,6 +34,8 @@
     };
 
     let watched = null;
+    let fitRaf = 0;
+    let fitTimer = 0;
     const resize = new ResizeObserver(() => fit());
     const watch = () => {
       const box = essentials();
@@ -43,25 +45,41 @@
         resize.observe(box);
       }
     };
-    // as a switch starts (the space coming in already has its room as it
-    // slides), and once it has settled; also re-check essentials box on switch/DOM change
+    const scheduleFit = (followUp = false) => {
+      if (!fitRaf) {
+        fitRaf = requestAnimationFrame(() => {
+          fitRaf = 0;
+          watch();
+          fit();
+        });
+      }
+      if (followUp) {
+        clearTimeout(fitTimer);
+        fitTimer = setTimeout(fit, 400);
+      }
+    };
+    // Only react to workspace active changes (never unrelated hidden attributes
+    // inside #navigator-toolbox) and coalesce layout reads into rAF.
     const spaceObs = new MutationObserver((records) => {
-      watch();
       if (records.some((record) => record.target.localName === "zen-workspace")) {
-        fit();
-        setTimeout(fit, 400);
+        scheduleFit(true);
       }
     });
     spaceObs.observe(document.getElementById("navigator-toolbox") || root, {
       subtree: true,
       attributes: true,
-      attributeFilter: ["active", "hidden"],
+      attributeFilter: ["active"],
     });
-    window.addEventListener("ZenWorkspacesUIUpdate", watch);
+    const onWorkspaceUpdate = () => scheduleFit(false);
+    window.addEventListener("ZenWorkspacesUIUpdate", onWorkspaceUpdate);
     window.addEventListener("unload", () => {
       spaceObs.disconnect();
       resize.disconnect();
-      window.removeEventListener("ZenWorkspacesUIUpdate", watch);
+      clearTimeout(fitTimer);
+      if (fitRaf) {
+        cancelAnimationFrame(fitRaf);
+      }
+      window.removeEventListener("ZenWorkspacesUIUpdate", onWorkspaceUpdate);
     });
     watch();
     fit();

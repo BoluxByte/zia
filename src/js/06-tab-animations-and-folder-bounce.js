@@ -176,9 +176,10 @@
     // height, the line vanished and came back, and the tabs below snapped down)
     const line = spaceStart ? element.parentElement.querySelector(":scope > .pinned-tabs-container-separator") : null;
     const lineHeight = line ? line.getBoundingClientRect().height : 0;
+    const containerHeight = element.parentElement.getBoundingClientRect().height;
     const shut = -Math.max(
       1,
-      element.parentElement.getBoundingClientRect().height - lineHeight,
+      containerHeight - lineHeight,
       ...(spaceStart ? [] : [closing ? -zenTo : -zenFrom].filter(Number.isFinite))
     );
     const from = closing ? 0 : Number.isFinite(zenFrom) && zenFrom < 0 ? zenFrom : shut;
@@ -191,19 +192,22 @@
     // (a folder just dropped into it opens it, its room already made by the drag: at
     // once, rather than shut and springing open again, 28-tab-dragging)
     if ((folder.ziaDroppedUntil || 0) > Date.now() && !closing) {
-      return { from: to, to, closing, plain: true, keyframes: [{ marginTop: `${to}px` }, { marginTop: `${to}px` }], options: { ...options, duration: 0 } };
+      return { from: to, to, closing, plain: true, containerHeight, keyframes: [{ marginTop: `${to}px` }, { marginTop: `${to}px` }], options: { ...options, duration: 0 } };
     }
     if (!bounceOn() || lentOut) {
-      return { from, to, closing, plain: true, keyframes: [{ marginTop: `${from}px` }, { marginTop: `${to}px` }], options };
+      return { from, to, closing, plain: true, containerHeight, keyframes: [{ marginTop: `${from}px` }, { marginTop: `${to}px` }], options };
     }
     // Opening, the margin goes a little past 0; closing, a little past shut, so the
     // rows below rise past their place and drop back.
     const past = pastEnd(from, to);
+    // Normal folders animate height via holdFolderContents() instead of marginTop, so
+    // only compute the marginTop pixelSteps lazily if holdFolderContents() doesn't take over.
     return {
       from,
       to,
       closing,
-      keyframes: pixelSteps("marginTop", [[0, from, EASE_OUT], [0.62, past, EASE_IN_OUT], [1, to]], FOLDER_SPRING_MS, to),
+      containerHeight,
+      getKeyframes: () => pixelSteps("marginTop", [[0, from, EASE_OUT], [0.62, past, EASE_IN_OUT], [1, to]], FOLDER_SPRING_MS, to),
       options: { ...options, duration: FOLDER_SPRING_MS, easing: "linear" },
     };
   }
@@ -217,9 +221,11 @@
     }
     // A space's pinned section never shrinks to nothing (its line stays), so the slide's
     // own overshoot already moves line and tabs together; this on top over-bounced the tabs
-    const line = container.querySelector(":scope > .pinned-tabs-container-separator");
-    if (line && line.getBoundingClientRect().height > 0) {
-      return;
+    if (container.classList.contains("zen-workspace-pinned-tabs-section")) {
+      const line = container.querySelector(":scope > .pinned-tabs-container-separator");
+      if (line && line.getBoundingClientRect().height > 0) {
+        return;
+      }
     }
     animate.call(
       container,
@@ -242,19 +248,37 @@
     // kept when that close was stopped a moment ago
     const kept = container.ziaShown;
     container.ziaShown = null;
-    const fromHeight = kept && performance.now() - kept.at < 100 ? kept.height : container.getBoundingClientRect().height;
+    const fromHeight =
+      kept && performance.now() - kept.at < 100
+        ? kept.height
+        : Number.isFinite(spring.containerHeight)
+          ? spring.containerHeight
+          : container.getBoundingClientRect().height;
     container.ziaHold?.();
     // to the measured height open or shut, not the margin's: Zen's ends go stale, and an
     // empty folder's margin moves just a few pixels, which stepped the height
     const saved = start.style.marginTop;
-    start.style.marginTop = "0px";
-    const openHeight = container.getBoundingClientRect().height;
+    const savedNum = parseFloat(saved);
+    const alreadyOpen = closing && !kept && (!saved || savedNum === 0) && fromHeight > 0;
+    let openHeight;
+    if (alreadyOpen) {
+      openHeight = fromHeight;
+    } else {
+      start.style.marginTop = "0px";
+      openHeight = container.getBoundingClientRect().height;
+    }
     let toHeight = openHeight;
     if (closing) {
-      start.style.marginTop = `${-2 * openHeight - 1}px`;
-      toHeight = container.getBoundingClientRect().height;
+      if (!container.parentElement?.hasAttribute("has-active")) {
+        toHeight = 0;
+      } else {
+        start.style.marginTop = `${-2 * openHeight - 1}px`;
+        toHeight = container.getBoundingClientRect().height;
+      }
     }
-    start.style.marginTop = saved;
+    if (start.style.marginTop !== saved) {
+      start.style.marginTop = saved;
+    }
     // Shut, the margin takes everything in the folder out of sight (Zen's
     // own end can fall short when it's turned round part way)
     const shut = Math.min(to, -openHeight);
@@ -663,7 +687,7 @@
       } catch (err) {
         noteError("folder bounce: hold contents", err);
       }
-      return animate.call(this, margin || spring.keyframes, spring.options);
+      return animate.call(this, margin || spring.keyframes || spring.getKeyframes?.(), spring.options);
     };
     patched.__zia = true;
     Element.prototype.animate = patched;
@@ -1057,6 +1081,9 @@
       }
       watched.add(box);
       new ResizeObserver(() => {
+        if (!pins.collapsed || pins.hasAttribute("has-active")) {
+          return;
+        }
         const sep = box.separatorElement || box.querySelector(".pinned-tabs-container-separator");
         if (sep && sep.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1) {
           fix(pins);

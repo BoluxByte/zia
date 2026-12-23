@@ -5,8 +5,8 @@
   "image": "https://raw.githubusercontent.com/BoluxByte/zia/readme-images/hero.webp",
   "readme": "https://raw.githubusercontent.com/BoluxByte/zia/main/README.md",
   "author": "BoluxByte (fork of z1n-k/zia)",
-  "version": "2.123.0",
-  "updatedAt": "2026-12-23T10:50:00Z",
+  "version": "2.123.1",
+  "updatedAt": "2026-12-23T13:19:00Z",
   "style": {
     "chrome": "chrome.css"
   },

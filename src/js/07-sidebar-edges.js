@@ -62,7 +62,7 @@
     }
     if (essentialsRight === null) {
       for (const name of ["--zia-tab-right-fix", "--zia-folder-right-fix", "--zia-folder-left-fix"]) {
-        root.style.removeProperty(name);
+        setStyle(root, name, null);
       }
       alignFolderBottoms(gZenWorkspaces?.activeWorkspaceElement || sidebar);
       return;
@@ -89,7 +89,7 @@
       const rect = visibleRect(tab.querySelector(".tab-background"));
       const fix = rect.right + currentFix("--zia-tab-right-fix") - essentialsRight;
       if (Math.abs(fix) <= EDGE_MAX_FIX) {
-        root.style.setProperty("--zia-tab-right-fix", halfPx(fix));
+        setStyle(root, "--zia-tab-right-fix", halfPx(fix));
       } else {
         suspicious = true;
       }
@@ -101,8 +101,8 @@
       const rightFix = rect.right - essentialsRight;
       const leftFix = essentialsLeft - rect.left;
       if (Math.abs(rightFix) <= EDGE_MAX_FIX && Math.abs(leftFix) <= EDGE_MAX_FIX) {
-        root.style.setProperty("--zia-folder-right-fix", halfPx(rightFix));
-        root.style.setProperty("--zia-folder-left-fix", halfPx(leftFix));
+        setStyle(root, "--zia-folder-right-fix", halfPx(rightFix));
+        setStyle(root, "--zia-folder-left-fix", halfPx(leftFix));
       } else {
         suspicious = true;
       }
@@ -122,21 +122,46 @@
   function alignFolderBottoms(space) {
     let ok = true;
     for (const folder of space.querySelectorAll(FOLDER_SELECTOR)) {
-      const rect = visibleRect(folder);
-      const open = folder.hasAttribute("collapsed") === false;
-      const container = folder.querySelector(":scope > .tab-group-container");
-      let last = null;
-      if (rect && open && container) {
-        const items = [...container.children].filter(
-          (el) => (isFolder(el) || el.classList.contains("tabbrowser-tab")) && visibleRect(el)
-        );
-        last = items[items.length - 1];
-      }
       const current = parseFloat(folder.style.getPropertyValue("--zia-folder-bottom-extra")) || 0;
+      const open = folder.hasAttribute("collapsed") === false;
+      const container = open ? folder.querySelector(":scope > .tab-group-container") : null;
+      // Only folders that actually contain a nested child folder can ever need
+      // --zia-folder-bottom-extra; skip layout reads completely for normal folders.
+      let last = null;
+      if (container) {
+        const children = container.children;
+        let hasChildFolder = false;
+        for (let i = children.length - 1; i >= 0; i--) {
+          const el = children[i];
+          if (!el.hidden && isFolder(el)) {
+            hasChildFolder = true;
+            break;
+          }
+        }
+        if (hasChildFolder) {
+          for (let i = children.length - 1; i >= 0; i--) {
+            const el = children[i];
+            if (el.hidden || el.hasAttribute("zen-empty-tab")) {
+              continue;
+            }
+            if (!isFolder(el) && !el.classList.contains("tabbrowser-tab")) {
+              continue;
+            }
+            if (visibleRect(el)) {
+              last = el;
+              break;
+            }
+          }
+        }
+      }
       if (!isFolder(last)) {
         if (current) {
           folder.style.removeProperty("--zia-folder-bottom-extra");
         }
+        continue;
+      }
+      const rect = visibleRect(folder);
+      if (!rect) {
         continue;
       }
       const gap = parseFloat(getComputedStyle(folder).getPropertyValue("--zia-folder-inner-gap")) || 5;
@@ -166,10 +191,15 @@
     }
   }
 
+  let switchAlignTimer1 = 0;
+  let switchAlignTimer2 = 0;
+
   function scheduleEdgeAlignAfterSwitch() {
     scheduleEdgeAlign();
-    setTimeout(scheduleEdgeAlign, 350);
-    setTimeout(scheduleEdgeAlign, 800);
+    clearTimeout(switchAlignTimer1);
+    clearTimeout(switchAlignTimer2);
+    switchAlignTimer1 = setTimeout(scheduleEdgeAlign, 350);
+    switchAlignTimer2 = setTimeout(scheduleEdgeAlign, 800);
   }
 
   function watchRightEdges() {
@@ -177,34 +207,52 @@
     if (!sidebar) {
       return;
     }
-    new ResizeObserver(scheduleEdgeAlign).observe(sidebar);
+    const observers = [];
+    const roSidebar = new ResizeObserver(scheduleEdgeAlign);
+    roSidebar.observe(sidebar);
+    observers.push(roSidebar);
     const essentials = document.getElementById("zen-essentials");
     if (essentials) {
-      new ResizeObserver(scheduleEdgeAlign).observe(essentials);
-      new MutationObserver(scheduleEdgeAlign).observe(essentials, { childList: true, subtree: true });
+      const roEss = new ResizeObserver(scheduleEdgeAlign);
+      roEss.observe(essentials);
+      observers.push(roEss);
+      const moEss = new MutationObserver(scheduleEdgeAlign);
+      moEss.observe(essentials, { childList: true, subtree: true });
+      observers.push(moEss);
     }
-    new MutationObserver(scheduleEdgeAlign).observe(document.documentElement, {
+    const moRoot = new MutationObserver(scheduleEdgeAlign);
+    moRoot.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["zen-sidebar-expanded"],
     });
+    observers.push(moRoot);
     const tabs = document.getElementById("tabbrowser-tabs");
     if (tabs) {
-      new MutationObserver(scheduleEdgeAlign).observe(tabs, {
+      const moTabs = new MutationObserver(scheduleEdgeAlign);
+      moTabs.observe(tabs, {
         subtree: true,
         attributes: true,
         attributeFilter: ["collapsed"],
       });
-    }
-    gBrowser.tabContainer.addEventListener("TabSelect", () => scheduleEdgeAlign());
-    for (const type of ["TabOpen", "TabClose"]) {
-      gBrowser.tabContainer.addEventListener(type, () => scheduleEdgeAlignAfterSwitch());
+      observers.push(moTabs);
     }
     const onSpaceSwitch = () => scheduleEdgeAlignAfterSwitch();
+    for (const type of ["TabOpen", "TabClose"]) {
+      gBrowser.tabContainer.addEventListener(type, onSpaceSwitch);
+    }
     for (const type of ["TabGroupExpand", "TabGroupCollapse", "TabGrouped", "TabUngrouped"]) {
       window.addEventListener(type, onSpaceSwitch);
     }
     watchPrefs("zen.workspaces.active", onSpaceSwitch);
     window.addEventListener("ZenWorkspacesUIUpdate", onSpaceSwitch);
+    window.addEventListener("unload", () => {
+      for (const obs of observers) obs.disconnect();
+      clearTimeout(edgeRetryTimer);
+      clearTimeout(switchAlignTimer1);
+      clearTimeout(switchAlignTimer2);
+      if (edgeFrame) cancelAnimationFrame(edgeFrame);
+      window.removeEventListener("ZenWorkspacesUIUpdate", onSpaceSwitch);
+    }, { once: true });
     scheduleEdgeAlign();
     setTimeout(scheduleEdgeAlign, 600);
     setTimeout(scheduleEdgeAlign, 2000);
@@ -215,10 +263,6 @@
   // "no scrollbars" didn't reach. Set on the scroll box itself, for every
   // space, including ones made later.
   function hideTabListScrollbars() {
-    const toolbox = document.getElementById("navigator-toolbox");
-    if (!toolbox) {
-      return;
-    }
     const apply = () => {
       for (const box of document.querySelectorAll("zen-workspace arrowscrollbox, #tabbrowser-arrowscrollbox")) {
         const inner = box.scrollbox || box.shadowRoot?.querySelector('[part~="scrollbox"]');
@@ -228,14 +272,26 @@
       }
     };
     let frame = null;
-    new MutationObserver(() => {
+    const schedule = () => {
       if (!frame) {
         frame = requestAnimationFrame(() => {
           frame = null;
           apply();
         });
       }
-    }).observe(toolbox, { childList: true, subtree: true });
+    };
+    const host = document.getElementById("zen-workspaces-container") || document.getElementById("tabbrowser-tabs");
+    let mo = null;
+    if (host) {
+      mo = new MutationObserver(schedule);
+      mo.observe(host, { childList: true });
+    }
+    window.addEventListener("ZenWorkspacesUIUpdate", schedule);
+    window.addEventListener("unload", () => {
+      mo?.disconnect();
+      window.removeEventListener("ZenWorkspacesUIUpdate", schedule);
+      if (frame) cancelAnimationFrame(frame);
+    }, { once: true });
     apply();
   }
 

@@ -165,6 +165,10 @@
       // (a split glows as a whole: at the top, it's the split that goes
       // without, whichever of its tabs is open)
       const split = tab.group?.hasAttribute?.("split-view-group") ? tab.group : null;
+      // A tab inside a regular folder always has its folder header above it.
+      if (tab.group && !split) {
+        return null;
+      }
       const glowing = split || tab;
       const sections = [
         window.gZenWorkspaces?.pinnedTabsContainer,
@@ -206,41 +210,46 @@
       }
       return glowing;
     };
+    let lastNoGlow = null;
     const update = () => {
       pending = 0;
       const cut = unglowed();
-      for (const el of document.querySelectorAll("[zia-no-glow]")) {
-        if (el !== cut) {
-          el.removeAttribute("zia-no-glow");
-        }
+      if (lastNoGlow && lastNoGlow !== cut) {
+        lastNoGlow.removeAttribute("zia-no-glow");
       }
       if (cut && !cut.hasAttribute("zia-no-glow")) {
         cut.setAttribute("zia-no-glow", "true");
       }
+      lastNoGlow = cut;
     };
-    // (at once and in the next frame, once however many tab events a frame brings: changing
-    // space hides and shows every tab of both, and each laid the list out again; #594)
+    // Coalesce into a single animation frame (never force synchronous layout inside TabSelect).
     let late = 0;
-    const soon = () => {
+    const soon = (followUp = false) => {
       if (!pending) {
-        update();
         pending = requestAnimationFrame(update);
       }
-      clearTimeout(late);
-      late = setTimeout(update, 250);
+      if (followUp) {
+        clearTimeout(late);
+        late = setTimeout(update, 250);
+      }
     };
+    const soonPlain = () => soon(false);
+    const soonLate = () => soon(true);
     for (const type of [
       "TabSelect", "TabOpen", "TabClose", "TabMove", "TabPinned", "TabUnpinned", "TabGrouped",
-      "TabUngrouped", "TabGroupCollapse", "TabGroupExpand", "TabShow", "TabHide",
+      "TabUngrouped", "TabShow", "TabHide",
     ]) {
-      gBrowser.tabContainer.addEventListener(type, soon);
+      gBrowser.tabContainer.addEventListener(type, soonPlain);
     }
-    window.addEventListener("dragend", () => setTimeout(soon, 450), true);
-    window.addEventListener("ZenWorkspacesUIUpdate", soon);
+    for (const type of ["TabGroupCollapse", "TabGroupExpand"]) {
+      gBrowser.tabContainer.addEventListener(type, soonLate);
+    }
+    window.addEventListener("dragend", () => setTimeout(soonPlain, 450), true);
+    window.addEventListener("ZenWorkspacesUIUpdate", soonPlain);
     const tabsBox = document.getElementById("tabbrowser-tabs") || document.getElementById("zen-tabs-wrapper");
     let edgeRo = null;
     if (tabsBox) {
-      edgeRo = new ResizeObserver(soon);
+      edgeRo = new ResizeObserver(soonPlain);
       edgeRo.observe(tabsBox);
     }
     window.addEventListener("unload", () => {
@@ -249,9 +258,9 @@
       if (pending) {
         cancelAnimationFrame(pending);
       }
-      window.removeEventListener("ZenWorkspacesUIUpdate", soon);
+      window.removeEventListener("ZenWorkspacesUIUpdate", soonPlain);
     });
-    soon();
+    soon(false);
   }
 
   // Little Zen: the toolbar above its page takes the site's colour, as the main window's does
@@ -532,8 +541,17 @@
       },
       true
     );
-    gBrowser.tabContainer.addEventListener("TabSelect", () => requestAnimationFrame(rememberClosedText));
-    window.addEventListener("resize", () => requestAnimationFrame(rememberClosedText));
+    let rememberResizeRaf = 0;
+    const rememberClosedSoon = () => {
+      if (!rememberResizeRaf) {
+        rememberResizeRaf = requestAnimationFrame(() => {
+          rememberResizeRaf = 0;
+          rememberClosedText();
+        });
+      }
+    };
+    window.addEventListener("ZenWorkspacesUIUpdate", rememberClosedSoon);
+    window.addEventListener("resize", rememberClosedSoon);
     setTimeout(rememberClosedText, 800);
     new MutationObserver(alignOpenedUrlbarSoon).observe(urlbar, {
       attributes: true,

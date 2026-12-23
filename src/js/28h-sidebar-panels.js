@@ -485,8 +485,8 @@
         return;
       }
       box.style.setProperty("max-width", `${max}px`, "important");
-      // dragged past it anyway: back to the limit, as the tab sidebar stops
-      if (box.getBoundingClientRect().width > max + 0.5) {
+      // Avoid forcing a full-window layout flush at startup while the sidebar panel is hidden.
+      if (!box.hidden && box.getBoundingClientRect().width > max + 0.5) {
         clamping = true;
         box.style.width = `${max}px`;
         box.setAttribute("width", String(max));
@@ -575,6 +575,7 @@
     new MutationObserver(() => {
       if (wasHidden && !box.hidden) {
         hideGen++;
+        cap(true);
         if (beside()) {
           slide(true).catch((err) => noteError("sidebar panels: slide in", err));
         }

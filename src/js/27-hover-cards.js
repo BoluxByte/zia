@@ -229,12 +229,29 @@
     return read;
   }
 
+  let cachedCardWidth = 0;
+  let cachedTabInset = null;
+  let cachedButtonIcons = new Map();
+  let cachedNewTabIconSpec = null;
+
+  function invalidateCardStyleCache() {
+    cachedCardWidth = 0;
+    cachedTabInset = null;
+    cachedButtonIcons.clear();
+    cachedNewTabIconSpec = null;
+  }
+
   function sizeThumbCanvas(canvas) {
     const ratio = Math.max(1, window.devicePixelRatio || 1);
     // (the card's set width: it may still be hidden)
-    const width = (parseFloat(getComputedStyle(root).getPropertyValue("--zia-tab-card-width")) || 260) - 2 * TAB_THUMB_INSET;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(width * TAB_THUMB_RATIO * ratio);
+    if (!cachedCardWidth) {
+      cachedCardWidth = parseFloat(getComputedStyle(root).getPropertyValue("--zia-tab-card-width")) || 260;
+    }
+    const width = cachedCardWidth - 2 * TAB_THUMB_INSET;
+    const w = Math.round(width * ratio);
+    const h = Math.round(width * TAB_THUMB_RATIO * ratio);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
   }
 
   // a loaded tab's page drawn into the canvas, there and then; true if it was
@@ -484,9 +501,14 @@
   }
 
   function tabButtonIcon(tab, selector, fallback) {
+    if (cachedButtonIcons.has(selector)) {
+      return cachedButtonIcons.get(selector);
+    }
     const button = tab.querySelector(selector);
     const url = button ? getComputedStyle(button).listStyleImage?.match(/^url\("?(.*?)"?\)$/)?.[1] : null;
-    return url || `chrome://sine/content/zia/icons/ui/${fallback}.svg`;
+    const result = url || `chrome://sine/content/zia/icons/ui/${fallback}.svg`;
+    cachedButtonIcons.set(selector, result);
+    return result;
   }
 
   function fillFolderCard(card, folder) {
@@ -561,6 +583,9 @@
 
   // a tab's icon inset in the sidebar, which the folder card keeps on all sides
   function tabEdgeInset() {
+    if (cachedTabInset !== null) {
+      return cachedTabInset;
+    }
     try {
       const tab = gBrowser.visibleTabs.find((t) => !t.pinned && !t.hasAttribute("zen-essential") && t.getBoundingClientRect().width);
       const edge = tab?.querySelector(".tab-background")?.getBoundingClientRect();
@@ -569,7 +594,8 @@
         .map((selector) => tab?.querySelector(selector)?.getBoundingClientRect())
         .find((box) => box?.width);
       const inset = edge && icon?.width ? Math.round((icon.left - edge.left) * 2) / 2 : 0;
-      return inset >= 4 && inset <= 16 ? inset : 0;
+      cachedTabInset = inset >= 4 && inset <= 16 ? inset : 0;
+      return cachedTabInset;
     } catch (err) {
       noteError("hover cards: tab inset", err);
       return 0;
@@ -577,20 +603,29 @@
   }
 
   function newTabButtonIcon() {
-    const button = document.querySelector("#vertical-tabs-newtab-button, #tabs-newtab-button");
-    const shown = button?.querySelector(".toolbarbutton-icon");
-    const style = shown ? getComputedStyle(shown) : null;
-    const url = style?.listStyleImage?.match(/^url\("?(.*?)"?\)$/)?.[1];
-    const icon = folderCardIcon(url || "chrome://sine/content/zia/icons/ui/plus.svg", "zia-folder-card-icon");
-    if (style) {
-      const size = (value) => (parseFloat(value) > 0 ? value : "");
-      icon.style.width = size(style.width) || "16px";
-      icon.style.height = size(style.height) || "16px";
-
-      const buttonOpacity = parseFloat(getComputedStyle(button).opacity) || 1;
-      icon.style.opacity = String((parseFloat(style.opacity) || 1) * buttonOpacity);
-      icon.style.fill = style.fill && style.fill !== "none" ? style.fill : getComputedStyle(button).color;
-      icon.style.fillOpacity = style.fillOpacity;
+    if (!cachedNewTabIconSpec) {
+      const button = document.querySelector("#vertical-tabs-newtab-button, #tabs-newtab-button");
+      const shown = button?.querySelector(".toolbarbutton-icon");
+      const style = shown ? getComputedStyle(shown) : null;
+      const url = style?.listStyleImage?.match(/^url\("?(.*?)"?\)$/)?.[1];
+      const spec = { src: url || "chrome://sine/content/zia/icons/ui/plus.svg", styles: null };
+      if (style) {
+        const size = (value) => (parseFloat(value) > 0 ? value : "");
+        const buttonStyle = getComputedStyle(button);
+        const buttonOpacity = parseFloat(buttonStyle.opacity) || 1;
+        spec.styles = {
+          width: size(style.width) || "16px",
+          height: size(style.height) || "16px",
+          opacity: String((parseFloat(style.opacity) || 1) * buttonOpacity),
+          fill: style.fill && style.fill !== "none" ? style.fill : buttonStyle.color,
+          fillOpacity: style.fillOpacity,
+        };
+      }
+      cachedNewTabIconSpec = spec;
+    }
+    const icon = folderCardIcon(cachedNewTabIconSpec.src, "zia-folder-card-icon");
+    if (cachedNewTabIconSpec.styles) {
+      Object.assign(icon.style, cachedNewTabIconSpec.styles);
     }
     return icon;
   }
@@ -633,6 +668,15 @@
     }
     quietZenFolderPopup();
     readPictureList().catch((err) => noteError("hover card: saved pictures", err));
+    window.addEventListener("resize", invalidateCardStyleCache);
+    window.addEventListener("ZenWorkspacesUIUpdate", invalidateCardStyleCache);
+    const lightObs = new MutationObserver(invalidateCardStyleCache);
+    lightObs.observe(root, { attributes: true, attributeFilter: ["zia-light"] });
+    window.addEventListener("unload", () => {
+      lightObs.disconnect();
+      window.removeEventListener("resize", invalidateCardStyleCache);
+      window.removeEventListener("ZenWorkspacesUIUpdate", invalidateCardStyleCache);
+    }, { once: true });
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => keepPictureOf(event.detail?.previousTab));
     let card = null;
     let folderCard = null;

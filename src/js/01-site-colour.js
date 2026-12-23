@@ -4,8 +4,36 @@
   const STRIP_SCALE = 0.5;
   const FULL_VIEW_SCALE = 0.125;
   const TOP_BAND_ROWS = TOP_BAND * FULL_VIEW_SCALE;
-  const SCROLL_SAMPLE_INTERVAL = 50;
+  const SCROLL_SAMPLE_INTERVAL = 120;
   const scrollPositions = new WeakMap();
+  const darkSchemeQuery = matchMedia("(prefers-color-scheme: dark)");
+  let currentSiteBgCss = "";
+
+  // Scope site-color custom properties to #zen-appcontent-wrapper (plus #nav-bar /
+  // #zen-appcontent-navbar-container when outside it, e.g. single-toolbar or Little Zen)
+  // so changing toolbar color on tab switch or scroll doesn't re-cascade the whole window.
+  function siteColorTargets() {
+    const out = [];
+    const wrapper = document.getElementById("zen-appcontent-wrapper");
+    if (wrapper) {
+      out.push(wrapper);
+    }
+    const navBar = document.getElementById("nav-bar");
+    if (navBar && (!wrapper || !wrapper.contains(navBar))) {
+      out.push(navBar);
+    }
+    const navContainer = document.getElementById("zen-appcontent-navbar-container");
+    if (navContainer && (!wrapper || !wrapper.contains(navContainer))) {
+      out.push(navContainer);
+    }
+    return out.length ? out : [root];
+  }
+
+  function setSiteStyle(name, value) {
+    for (const target of siteColorTargets()) {
+      setStyle(target, name, value);
+    }
+  }
   const LIGHT_THRESHOLD = 150;
   const INK_MAX = 90;
   const BLACKISH = 12;
@@ -41,8 +69,8 @@
     }
     appliedColorKey = key;
     if (!rgb) {
-      root.style.removeProperty("--zia-site-bg");
-      updateInkTint(null);
+      currentSiteBgCss = "";
+      setSiteStyle("--zia-site-bg", null);
       updateLightInk(null);
       const lightFallback = wantsDarkInk(fallback);
       setFlag("zia-site-light", lightFallback);
@@ -51,8 +79,8 @@
       updateDarkSiteInk(lightFallback ? null : fallback, lightFallback ? 0 : brightnessOf(fallback), true);
       return;
     }
-    root.style.setProperty("--zia-site-bg", cssColor(rgb));
-    updateInkTint(rgb);
+    currentSiteBgCss = cssColor(rgb);
+    setSiteStyle("--zia-site-bg", currentSiteBgCss);
     const brightness = brightnessOf(rgb);
     const light = wantsDarkInk(rgb);
     // a vivid colour (a strong red) counts as mid even a little darker, white text
@@ -64,20 +92,6 @@
     setFlag("zia-site-dark", brightness < INK_MAX && !vivid);
     setFlag("zia-site-mid", mid);
     updateDarkSiteInk(rgb, mid ? INK_MAX : brightness);
-  }
-
-  // the toolbar's ink takes the site's hue, as in Dia (a soft brown on cream,
-  // measured); grey pages stay neutral
-  function updateInkTint(rgb) {
-    if (!rgb) {
-      root.style.removeProperty("--zia-ink-h");
-      root.style.removeProperty("--zia-ink-s");
-      return;
-    }
-    const [h, s] = hueAndSaturationOf(rgb);
-    root.style.setProperty("--zia-ink-h", `${Math.round(h)}`);
-    // a third of the site's saturation, as Dia does
-    root.style.setProperty("--zia-ink-s", `${Math.round(s * INK_SATURATION * 100)}%`);
   }
 
   const INK_SATURATION = 0.34;
@@ -112,7 +126,7 @@
 
   function updateLightInk(rgb) {
     if (!rgb) {
-      root.style.removeProperty("--zia-light-ink-l");
+      setSiteStyle("--zia-light-ink", null);
       return;
     }
     const [h, s] = hueAndSaturationOf(rgb);
@@ -121,11 +135,7 @@
     while (lightness > 0 && behind / (luminanceOf(rgbOfHsl(h, s * INK_SATURATION, lightness / 100)) + 0.05) < MIN_INK_CONTRAST) {
       lightness -= 1;
     }
-    if (lightness === LIGHT_INK_LIGHTNESS) {
-      root.style.removeProperty("--zia-light-ink-l");
-    } else {
-      root.style.setProperty("--zia-light-ink-l", `${lightness}%`);
-    }
+    setSiteStyle("--zia-light-ink", `hsl(${Math.round(h)} ${Math.round(s * INK_SATURATION * 100)}% ${lightness}%)`);
   }
 
   function rgbOfHsl(h, s, l) {
@@ -139,33 +149,49 @@
 
   function updateDarkSiteInk(rgb, brightness, inkOnly = false) {
     if (!rgb || brightness >= INK_MAX) {
-      root.style.removeProperty("--zia-dark-ink");
-      root.style.removeProperty("--zia-urlbar-hover-bg");
+      setSiteStyle("--zia-dark-ink", null);
+      setSiteStyle("--zia-urlbar-hover-bg", null);
       return;
     }
     const base = rgb.slice(0, 3);
+    const [h, s] = hueAndSaturationOf(rgb);
     // white on black and near-black pages, as in Dia (GitHub's #0d1117 read 3 and
     // got the dim grey meant for greyer darks)
     const t = brightness <= BLACKISH ? 0 : Math.min(1, (brightness - BLACKISH) / (INK_MAX - 44 - BLACKISH));
     const level = brightness <= BLACKISH ? 251 : Math.round(150 + t * 26);
-    root.style.setProperty("--zia-dark-ink", `hsl(var(--zia-ink-h, 0) var(--zia-ink-s, 0%) ${((level / 255) * 100).toFixed(1)}%)`);
+    setSiteStyle(
+      "--zia-dark-ink",
+      `hsl(${Math.round(h)} ${Math.round(s * INK_SATURATION * 100)}% ${((level / 255) * 100).toFixed(1)}%)`
+    );
     if (inkOnly) {
-      root.style.removeProperty("--zia-urlbar-hover-bg");
+      setSiteStyle("--zia-urlbar-hover-bg", null);
       return;
     }
     const hover =
       brightness >= 10 ? base.map((c) => Math.round(c * 0.45)) : base.map((c) => Math.round(c + (255 - c) * 0.1));
-    root.style.setProperty("--zia-urlbar-hover-bg", `rgb(${hover.join(", ")})`);
+    setSiteStyle("--zia-urlbar-hover-bg", `rgb(${hover.join(", ")})`);
   }
 
+  let cachedFallbackLight = null;
+  let cachedFallbackRgb = null;
+
   function fallbackColor() {
+    const isLight = root.hasAttribute("zia-light");
+    if (cachedFallbackRgb && cachedFallbackLight === isLight) {
+      return cachedFallbackRgb;
+    }
     const text = getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim();
     const hex = rgbOfHex(text);
+    let rgb;
     if (hex) {
-      return hex;
+      rgb = hex;
+    } else {
+      const parsed = parseColor(text);
+      rgb = parsed[3] ? parsed.slice(0, 3) : [18, 18, 18];
     }
-    const parsed = parseColor(text);
-    return parsed[3] ? parsed.slice(0, 3) : [18, 18, 18];
+    cachedFallbackLight = isLight;
+    cachedFallbackRgb = rgb;
+    return rgb;
   }
 
   // a colour shown outright, any reading under way dropped
@@ -234,13 +260,15 @@
     }
     sampleShownTop.canvas ||= document.createElementNS(XHTML_NS, "canvas");
     const canvas = sampleShownTop.canvas;
-    canvas.width = Math.max(1, Math.round(box.width * STRIP_SCALE));
-    canvas.height = Math.max(1, Math.round(TOP_BAND * STRIP_SCALE));
+    const w = Math.max(1, Math.round(box.width * STRIP_SCALE));
+    const h = Math.max(1, Math.round(TOP_BAND * STRIP_SCALE));
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.setTransform(STRIP_SCALE, 0, 0, STRIP_SCALE, 0, 0);
     ctx.drawWindow(window, box.left, box.top, box.width, TOP_BAND, "rgb(0, 0, 0)", ctx.DRAWWINDOW_DRAW_VIEW);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    return commonColor(ctx.getImageData(0, 0, canvas.width, canvas.height).data, browser);
+    return commonColor(ctx.getImageData(0, 0, w, h).data, browser);
   }
 
   async function sampleTopColor(browser) {
@@ -261,13 +289,15 @@
 
     sampleTopColor.canvas ||= document.createElementNS(XHTML_NS, "canvas");
     const canvas = sampleTopColor.canvas;
-    canvas.width = bitmap.width;
-    canvas.height = pos ? bitmap.height : Math.min(TOP_BAND_ROWS, bitmap.height);
+    const w = bitmap.width;
+    const h = pos ? bitmap.height : Math.min(TOP_BAND_ROWS, bitmap.height);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(bitmap, 0, 0);
     bitmap.close();
 
-    return commonColor(ctx.getImageData(0, 0, canvas.width, canvas.height).data, browser);
+    return commonColor(ctx.getImageData(0, 0, w, h).data, browser);
   }
 
   // the colour most of a reading is, and how much of it
@@ -354,7 +384,14 @@
     return [0, 1, 2].map((i) => Math.round((top[i] * ta + bottom[i] * ba) / a)).concat(Math.round(a * 255));
   }
 
+  let cachedBackdropKey = "";
+  let cachedBackdropColor = null;
+
   function chromeBackdrop(browser) {
+    const key = `${root.hasAttribute("zia-light")}|${darkSchemeQuery.matches}|${window.gZenWorkspaces?.activeWorkspace || ""}`;
+    if (cachedBackdropColor && cachedBackdropKey === key) {
+      return cachedBackdropColor;
+    }
     const shared = document.getElementById("zen-appcontent-navbar-wrapper")?.parentElement;
     const layers = [];
     for (let el = browser; el && el !== shared; el = el.parentElement) {
@@ -364,6 +401,8 @@
     for (const el of layers.reverse()) {
       color = colorOver(parseColor(getComputedStyle(el).backgroundColor), color);
     }
+    cachedBackdropKey = key;
+    cachedBackdropColor = color;
     return color;
   }
 
@@ -372,13 +411,13 @@
   }
 
   function brightnessOf([r, g, b, a = 255]) {
-    const behind = matchMedia("(prefers-color-scheme: dark)").matches ? 0 : 255;
+    const behind = darkSchemeQuery.matches ? 0 : 255;
     return ((r * 299 + g * 587 + b * 114) / 1000) * (a / 255) + behind * (1 - a / 255);
   }
 
   // A colour's relative luminance (WCAG), over the window's own if see-through
   function luminanceOf([r, g, b, a = 255]) {
-    const behind = matchMedia("(prefers-color-scheme: dark)").matches ? 0 : 255;
+    const behind = darkSchemeQuery.matches ? 0 : 255;
     const channel = (c) => {
       const v = (c * (a / 255) + behind * (1 - a / 255)) / 255;
       return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
@@ -592,7 +631,7 @@
   const POP_UP_SITE_COLOR_PREF = "zia.urlbar.site-color";
 
   function freezePopUpColor(urlbar) {
-    const text = root.style.getPropertyValue("--zia-site-bg").trim();
+    const text = currentSiteBgCss;
     if (
       !text ||
       !siteColorOn() ||
@@ -603,7 +642,7 @@
       return;
     }
     // a see-through colour laid over what's behind the page, so the pop-up is solid
-    const behind = matchMedia("(prefers-color-scheme: dark)").matches ? [0, 0, 0, 255] : [255, 255, 255, 255];
+    const behind = darkSchemeQuery.matches ? [0, 0, 0, 255] : [255, 255, 255, 255];
     const rgb = colorOver(parseColor(text), behind);
     urlbar.style.setProperty("--zia-pop-site-bg", cssColor(rgb.slice(0, 3)));
     urlbar.setAttribute("zia-pop-site", wantsDarkInk(rgb) ? "light" : "dark");
@@ -709,18 +748,27 @@
 
   function snapColorForTab(browser) {
     pendingColor = null;
-    setFlag("zia-color-snap", true);
-    const manual = siteColorOn() && !isErrorPage(browser) ? manualSiteColor(browser) : null;
-    if (isErrorPage(browser)) {
-      showColor(ERROR_PAGE_COLOR);
+    const on = siteColorOn();
+    const errPage = isErrorPage(browser);
+    const manual = on && !errPage ? manualSiteColor(browser) : null;
+    let target = null;
+    if (errPage) {
+      target = ERROR_PAGE_COLOR;
     } else if (manual) {
-      showColor(manual);
+      target = manual;
       colorCache.set(browser, manual);
-    } else if (isLoading(browser) || !colorCache.has(browser)) {
-      showColor(null);
-    } else {
-      showColor(colorCache.get(browser));
+    } else if (!isLoading(browser) && colorCache.has(browser)) {
+      target = colorCache.get(browser);
     }
+    const effective = on ? target : null;
+    const nextKey = effective ? effective.join(",") : `fallback:${fallbackColor().join(",")}`;
+    if (nextKey === appliedColorKey) {
+      colorRequestId++;
+      setFlag("zia-theme-toolbar", !on);
+      return;
+    }
+    setFlag("zia-color-snap", true);
+    showColor(target);
     requestAnimationFrame(() => requestAnimationFrame(() => setFlag("zia-color-snap", false)));
   }
 

@@ -160,18 +160,22 @@
   }
 
   // "Move Tab to …", one per other space, kept in step with the spaces each
-  // time the address bar is focused
+  // time the address bar is focused (skipped in O(1) when unchanged)
   function refreshSpaceActions(actions, win) {
+    const spaces = win.gZenWorkspaces;
+    const list = !spaces || spaces.privateWindowOrDisabled ? [] : spaces.getWorkspaces() || [];
+    const key = list.map((space) => `${space.uuid}:${space.name}`).join("|");
+    if (actions.ziaSpacesKey === key && actions.ziaSpacesOwner === win) {
+      return;
+    }
     for (let i = actions.length - 1; i >= 0; i--) {
       if (actions[i].ziaSpace) {
         actions.splice(i, 1);
       }
     }
-    const spaces = win.gZenWorkspaces;
-    if (!spaces || spaces.privateWindowOrDisabled) {
-      return;
-    }
-    for (const space of spaces.getWorkspaces() || []) {
+    actions.ziaSpacesKey = key;
+    actions.ziaSpacesOwner = win;
+    for (const space of list) {
       const action = ziaAction(`Move Tab to ${space.name}`, "forward", (w) => moveTabToSpace(w, space.uuid), (w) => isPage(w) && w.gZenWorkspaces.activeWorkspace !== space.uuid);
       action.commandId = `zia:move-to-space-${space.uuid}`;
       action.ziaSpace = true;
@@ -262,6 +266,8 @@
         actions.splice(i, 1);
       }
     }
+    actions.ziaSpacesKey = null;
+    actions.ziaSpacesOwner = null;
   }
 
   // Another mod's provider that never answers leaves the bar with no list

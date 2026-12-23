@@ -133,15 +133,18 @@
     const tipObs = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === "attributes") {
-          if (record.target?.getAttribute?.("tooltiptext") === null) {
+          const target = record.target;
+          if (target?.classList?.contains("tabbrowser-tab") || target?.getAttribute?.("tooltiptext") === null) {
             continue;
           }
-          if (record.target?.matches?.(TIPPED) || record.target?.querySelector?.(TIPPED)) {
-            stash(record.target);
+          if (target?.matches?.(TIPPED) || target?.querySelector?.(TIPPED)) {
+            stash(target);
           }
         } else {
           for (const node of record.addedNodes) {
-            stashUnder(node);
+            if (node.nodeType === 1 && !node.classList?.contains("tabbrowser-tab")) {
+              stashUnder(node);
+            }
           }
         }
       }

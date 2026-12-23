@@ -232,11 +232,13 @@
   }
 }
 
-:root[zia-site-dark="true"] {
+/* Scoped to page card + nav-bar (not :root) so switching/scrolling between dark and light
+   pages doesn't trigger a full-window custom-property re-cascade across the sidebar & tabs. */
+:root[zia-site-dark="true"] :is(#zen-appcontent-wrapper, #nav-bar) {
   --zia-urlbar-hover-bg: rgba(255, 255, 255, 0.09);
 }
 
-:root[zia-site-light="true"] {
+:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #nav-bar) {
   --zia-separator: rgba(0, 0, 0, 0.12);
   --zia-urlbar-hover-bg: rgba(0, 0, 0, 0.06);
 }
