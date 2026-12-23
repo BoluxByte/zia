@@ -35,6 +35,9 @@
     win.openPreferences("paneSineMods");
     for (let i = 0; i < 40; i++) {
       await new Promise((resolve) => win.setTimeout(resolve, 100));
+      if (win.closed) {
+        return;
+      }
       const browser = win.gBrowser.selectedBrowser;
       if (!browser.currentURI?.spec.startsWith("about:preferences")) {
         continue;
@@ -104,7 +107,8 @@
     // This page
     ziaAction("Copy Link as Markdown", "link", (win) => {
       const tab = win.gBrowser.selectedTab;
-      copyText(`[${tab.label.replace(/[[\]]/g, "")}](${win.gBrowser.currentURI.spec})`);
+      const spec = win.gBrowser.currentURI.spec.replace(/\(/g, "%28").replace(/\)/g, "%29");
+      copyText(`[${tab.label.replace(/[[\]]/g, "")}](${spec})`);
     }, isWebPage),
     ziaAction("Copy Clean Link", "link", (win) => copyText(cleanLink(win.gBrowser.currentURI)), isWebPage),
     ziaAction("Mute Tab", "media-mute", (win) => win.gBrowser.selectedTab.toggleMuteAudio(), (win) => isPage(win) && !win.gBrowser.selectedTab.muted),
@@ -122,11 +126,11 @@
     ziaAction("Close Other Tabs", "close", (win) => win.gBrowser.removeAllTabsBut(win.gBrowser.selectedTab), (win) => win.gBrowser.visibleTabs.some((tab) => !tab.pinned && !tab.selected)),
     ziaAction("Unload Other Tabs", "moon-stars", (win) => {
       for (const tab of win.gBrowser.visibleTabs) {
-        if (!tab.selected && tab.linkedPanel) {
+        if (!tab.selected && tab.linkedPanel && tab.linkedBrowser?.isRemoteBrowser !== false && !tab.group?.hasAttribute("split-view-group")) {
           win.gBrowser.discardBrowser(tab);
         }
       }
-    }, (win) => win.gBrowser.visibleTabs.some((tab) => !tab.selected && tab.linkedPanel)),
+    }, (win) => win.gBrowser.visibleTabs.some((tab) => !tab.selected && tab.linkedPanel && tab.linkedBrowser?.isRemoteBrowser !== false && !tab.group?.hasAttribute("split-view-group"))),
     ziaAction("Add to Multiview", "split", (win) => win.ZiaCommands?.addToMultiview(), (win) => !!win.ZiaCommands?.canAddToMultiview()),
     // History and Zia
     ziaAction("Downloads", "downloads", "Tools:Downloads"),
@@ -194,9 +198,9 @@
   // (also its initials, so "pip" finds Picture-in-Picture)
   function namesCommand(query, result) {
     const plain = (text) => text.toLowerCase().replace(/['’]/g, "");
-    const words = plain(query).trim().split(/\s+/).filter(Boolean);
+    const words = plain(query).trim().split(/[\s\-_]+/).filter(Boolean);
     const name = plain(`${result.payload.title || ""} ${result.payload.prettyName || ""}`);
-    const nameWords = name.split(/[\s\-–:/.()]+/).filter(Boolean);
+    const nameWords = name.split(/[\s\-–:/.()_]+/).filter(Boolean);
     const initials = nameWords.map((nameWord) => nameWord[0]).join("");
     return (
       words.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word))) ||
@@ -303,7 +307,7 @@
         colourProvider?.manager.unregisterProvider(colourProvider.provider);
       } catch (err) {}
       for (const other of Services.wm.getEnumerator("navigator:browser")) {
-        if (other !== window && other.ZiaCommands) {
+        if (other !== window && !other.closed && other.ZiaCommands) {
           other.ZiaCommands.takeOver();
           break;
         }
@@ -374,8 +378,7 @@
       }
 
       async isActive({ searchString }) {
-        this.colour = colourOf(searchString || "");
-        return !!this.colour;
+        return !!colourOf(searchString || "");
       }
 
       getViewTemplate() {
@@ -406,13 +409,17 @@
       }
 
       startQuery(queryContext, addCallback) {
+        const colour = colourOf(queryContext.searchString || "");
+        if (!colour) {
+          return;
+        }
         addCallback(
           this,
           new UrlbarResult({
             type: UrlbarShared.RESULT_TYPE.DYNAMIC,
             source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
             suggestedIndex: 1,
-            payload: { dynamicType: "ziaColour", ...this.colour },
+            payload: { dynamicType: "ziaColour", ...colour },
           })
         );
       }

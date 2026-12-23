@@ -644,11 +644,15 @@
   color: inherit;
 }
 
-#zia-space-label > .zia-space-svg svg {
+#zia-space-label > .zia-space-svg > :is(svg, img.zia-space-svg-img) {
   display: block;
   width: 16px;
   height: 16px;
+  object-fit: contain;
   color: inherit;
+  -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity;
+  fill: currentColor;
+  stroke: currentColor;
 }
 
 /* Windows draws a tab's site icon a point and a half left of the folders'

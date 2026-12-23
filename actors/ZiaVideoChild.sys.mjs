@@ -13,6 +13,17 @@ export class ZiaVideoChild extends JSWindowActorChild {
     if (event.type === "pagehide") {
       this.#observer?.disconnect();
       this.#videos.clear();
+      this.#onScreen = new WeakSet();
+      this.#report();
+      return;
+    }
+    if (event.type === "pageshow") {
+      for (const video of this.document?.querySelectorAll?.("video") || []) {
+        if (!this.#videos.has(video)) {
+          this.#videos.add(video);
+          this.#watch(video);
+        }
+      }
       this.#report();
       return;
     }
@@ -47,12 +58,21 @@ export class ZiaVideoChild extends JSWindowActorChild {
   }
 
   #report() {
+    const win = this.contentWindow;
     let showing = false;
     for (const video of this.#videos) {
       if (!video.isConnected) {
         this.#observer?.unobserve(video);
         this.#videos.delete(video);
       } else if (this.#onScreen.has(video) && video.readyState >= 2 && video.videoWidth > 0) {
+        const rect = video.getBoundingClientRect();
+        if (rect.width <= 1 || rect.height <= 1) {
+          continue;
+        }
+        const style = win?.getComputedStyle?.(video);
+        if (style && (style.visibility === "hidden" || style.opacity === "0")) {
+          continue;
+        }
         showing = true;
       }
     }

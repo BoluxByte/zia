@@ -259,6 +259,7 @@
   const wasEmpty = new WeakMap();
 
   function markEmptyFolders() {
+    dropGoneSlotCanvases();
     let open = false;
     for (const folder of document.querySelectorAll("zen-folder")) {
       const empty = isEmptyFolder(folder);

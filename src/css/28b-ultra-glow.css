@@ -16,6 +16,7 @@
      --zia-glow-band-opacity      the line along the bend
      --zia-glow-core-opacity      the white epicentre (light theme) */
 
+@media -moz-pref("zia.ultra") {
 .zia-glow {
   /* written every frame by glow.js; these are the first-frame values */
   --zg-w: 1;
@@ -158,4 +159,12 @@
   position: absolute;
   inset: 0;
   clip-path: var(--zg-clip-below, none);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zia-glow,
+  .zia-glow[data-on] {
+    transition-duration: 0.01s;
+  }
+}
 }

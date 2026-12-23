@@ -1,3 +1,4 @@
+@media -moz-pref("zia.split.drop-cards") {
 #zia-split-drop {
   position: fixed;
   left: var(--zia-drop-left, 0px);
@@ -172,6 +173,7 @@
   &[following] {
     display: block;
   }
+}
 }
 
 :root:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] {

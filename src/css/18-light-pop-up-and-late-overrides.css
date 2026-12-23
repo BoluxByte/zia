@@ -1,51 +1,6 @@
 /* The pop-up is light in a light space and dark in a dark one, as Zen's theme is (25-sidebar-paint's
    zia-light): it went by the setting for web pages' light or dark, so a dark theme on a light
-   system got a white pop-up (#562) */
-:root[zia-light]:not([privatebrowsingmode="temporary"]) #urlbar[breakout-extend]:not([zia-classic], [zia-pop-site]) {
-  color-scheme: light !important;
-  color: rgb(28, 28, 30) !important;
-  --zia-urlbar-open-bg: rgb(248, 249, 250) !important;
-  --toolbar-field-color: rgb(28, 28, 30) !important;
-  --toolbar-field-focus-color: rgb(28, 28, 30) !important;
-  --urlbarView-highlight-background: rgba(28, 28, 30, 0.09) !important;
-  --urlbarView-highlight-color: rgb(28, 28, 30) !important;
-
-  & > .urlbar-background {
-    background: rgb(248, 249, 250) !important;
-    outline: none !important;
-    box-shadow: var(--zia-glass-edge-light), 0 16px 48px rgba(0, 0, 0, 0.2) !important;
-  }
-
-  & .urlbar-input,
-  & .urlbarView,
-  & .urlbarView-title,
-  & .urlbarView-title strong {
-    color: rgb(28, 28, 30) !important;
-  }
-
-  & .urlbar-input::placeholder {
-    color: rgb(100, 103, 108) !important;
-    opacity: 1 !important;
-  }
-
-  & :is(.urlbarView-url, .urlbarView-action, .urlbarView-title-separator, .urlbarView-tags) {
-    color: rgb(90, 94, 100) !important;
-  }
-
-  & .urlbar-icon,
-  & .urlbarView-shortcutContent {
-    color: rgb(28, 28, 30) !important;
-    fill: currentColor !important;
-  }
-
-  & .urlbarView-row:hover {
-    background-color: rgba(28, 28, 30, 0.05) !important;
-  }
-
-  & .urlbarView-row[selected] {
-    background-color: rgba(28, 28, 30, 0.09) !important;
-  }
-}
+   system got a white pop-up (#562). Light toolbar pop-ups share the same rules below. */
 
 /* The pop-up's icons in its light look: the search glass by the typing and
    the rows' globes and glasses stayed white */
@@ -272,9 +227,11 @@
      while the pop-up is open: drawn that way, an HDR video loses its HDR,
      washed out (#561). Not while the page shows a video, as the compact
      sidebar (16-compact-mode) */
-  :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 

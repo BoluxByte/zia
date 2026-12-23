@@ -3,22 +3,25 @@
   // is on the page, so every row showed; Zia applies them as its rows arrive.
   function fixSettingsConditions() {
     let rows = null;
+    let defaults = null;
     const loadRows = async () => {
       if (!rows) {
         const prefs = await (await fetch("chrome://sine/content/zia/preferences.json")).json();
+        defaults = new Map(prefs.filter((pref) => pref.property && pref.defaultValue !== undefined).map((pref) => [pref.property, pref.defaultValue]));
         rows = new Map(prefs.filter((pref) => pref.conditions).map((pref) => [(pref.id ?? pref.property).replaceAll(".", "-"), pref]));
       }
       return rows;
     };
 
     const prefValue = ({ property, value }) => {
+      const fallback = defaults?.get(property);
       if (typeof value === "boolean") {
-        return Services.prefs.getBoolPref(property, false);
+        return Services.prefs.getBoolPref(property, typeof fallback === "boolean" ? fallback : false);
       }
       if (typeof value === "number") {
-        return Services.prefs.getIntPref(property, 0);
+        return Services.prefs.getIntPref(property, typeof fallback === "number" ? fallback : 0);
       }
-      return Services.prefs.getStringPref(property, "");
+      return Services.prefs.getStringPref(property, typeof fallback === "string" ? fallback : "");
     };
     // (Sine's rules: "if" or "not", nested lists with their own "operator",
     // and a row's own list "OR" unless it says otherwise)

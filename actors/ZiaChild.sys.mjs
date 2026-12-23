@@ -5,20 +5,22 @@ ChromeUtils.defineESModuleGetters(lazy, {
   BrowserUtils: "resource://gre/modules/BrowserUtils.sys.mjs",
 });
 
-const THROTTLE_MS = 50;
+const THROTTLE_MS = 100;
 // Links in Glance (zia.glance.links, 28x-glance-links in the window): a press that moves further
 // than this before the click is selecting text, not following the link
 const CLICK_MOVE_PX = 4;
-const SETTLE_MS = 80;
+const SETTLE_MS = 120;
 export class ZiaChild extends JSWindowActorChild {
   #lastSent = 0;
+  #lastX = null;
+  #lastY = null;
   #trailingTimer = null;
   #down = null;
 
   handleEvent(event) {
     switch (event.type) {
       case "scroll":
-        this.#onScroll();
+        this.#onScroll(event);
         break;
       case "DOMContentLoaded":
       case "pageshow":
@@ -83,7 +85,10 @@ export class ZiaChild extends JSWindowActorChild {
     }
   }
 
-  #onScroll() {
+  #onScroll(event) {
+    if (event?.target && event.target !== this.document && event.target !== this.contentWindow) {
+      return;
+    }
     const now = Date.now();
     if (now - this.#lastSent >= THROTTLE_MS) {
       this.#sendScroll(now);
@@ -98,8 +103,15 @@ export class ZiaChild extends JSWindowActorChild {
     if (!win) {
       return;
     }
+    const x = win.scrollX;
+    const y = win.scrollY;
+    if (x === this.#lastX && y === this.#lastY) {
+      return;
+    }
+    this.#lastX = x;
+    this.#lastY = y;
     try {
-      this.sendAsyncMessage("Zia:Scrolled", { x: win.scrollX, y: win.scrollY });
+      this.sendAsyncMessage("Zia:Scrolled", { x, y });
     } catch (err) {
     }
   }
@@ -160,19 +172,38 @@ export class ZiaChild extends JSWindowActorChild {
   // the music player to show instead of the video's own thumbnail
   #youTubeAvatar() {
     const doc = this.document;
-    if (!doc || !/(^|\.)youtube\.com$/.test(this.contentWindow?.location.hostname || "")) {
+    const win = this.contentWindow;
+    if (!doc || !/(^|\.)youtube\.com$/.test(win?.location.hostname || "")) {
       return null;
     }
-    const img = doc.querySelector(
-      [
-        "ytd-watch-metadata #owner #avatar img",
-        "ytd-video-owner-renderer #avatar img",
-        "#owner #avatar img",
-        "ytd-reel-video-renderer[is-active] #avatar img",
-        "ytd-reel-video-renderer[is-active] yt-decorated-avatar-view-model img",
-        "ytd-reel-video-renderer[is-active] reel-channel-bar-view-model img",
-      ].join(", ")
-    );
+    let img = null;
+    let videoId = "";
+    try {
+      const url = new URL(win.location.href);
+      if (url.pathname === "/watch") {
+        videoId = url.searchParams.get("v") || "";
+      }
+    } catch (err) {
+      videoId = "";
+    }
+    if (videoId && /^[\w-]+$/.test(videoId)) {
+      const flexy = doc.querySelector(`ytd-watch-flexy[video-id="${videoId}"]`);
+      if (!flexy) {
+        return null;
+      }
+      img = flexy.querySelector("ytd-watch-metadata #owner #avatar img, ytd-video-owner-renderer #avatar img, #owner #avatar img");
+    } else {
+      img = doc.querySelector(
+        [
+          "ytd-watch-metadata #owner #avatar img",
+          "ytd-video-owner-renderer #avatar img",
+          "#owner #avatar img",
+          "ytd-reel-video-renderer[is-active] #avatar img",
+          "ytd-reel-video-renderer[is-active] yt-decorated-avatar-view-model img",
+          "ytd-reel-video-renderer[is-active] reel-channel-bar-view-model img",
+        ].join(", ")
+      );
+    }
     const src = img?.currentSrc || img?.src || "";
     if (!/^https:\/\//.test(src)) {
       return null;

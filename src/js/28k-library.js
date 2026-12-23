@@ -36,7 +36,14 @@
         item.style.removeProperty(name);
       }
     };
-    library.addEventListener("pointermove", (event) => {
+    let moveRaf = 0;
+    let lastEvent = null;
+    const applyLift = () => {
+      moveRaf = 0;
+      const event = lastEvent;
+      if (!event) {
+        return;
+      }
       const item = event.target.closest?.(".zen-library-media-item");
       if (item !== current) {
         settle(current);
@@ -46,6 +53,9 @@
         return;
       }
       const box = item.getBoundingClientRect();
+      if (!box.width || !box.height) {
+        return;
+      }
       const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
       const y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
       item.setAttribute("zia-lifting", "true");
@@ -56,8 +66,19 @@
       item.style.setProperty("--zia-lift-sy", `${(-(y - 0.5) * 8).toFixed(1)}px`);
       item.style.setProperty("--zia-lift-mx", `${(x * 100).toFixed(1)}%`);
       item.style.setProperty("--zia-lift-my", `${(y * 100).toFixed(1)}%`);
+    };
+    library.addEventListener("pointermove", (event) => {
+      lastEvent = event;
+      if (!moveRaf) {
+        moveRaf = requestAnimationFrame(applyLift);
+      }
     });
     library.addEventListener("pointerleave", () => {
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      lastEvent = null;
       settle(current);
       current = null;
     });
@@ -136,6 +157,8 @@
     // (none with Zen's own Library look: unstyled but for its glass edge, it sat
     // as an empty box under the sections)
     if (libraryZenLook()) {
+      column.__ziaRailRo?.disconnect();
+      column.__ziaRailRo = null;
       rail?.remove();
       return;
     }
@@ -143,7 +166,9 @@
       rail = document.createElementNS(XHTML_NS, "div");
       rail.className = "zia-library-rail";
       column.appendChild(rail);
-      new ResizeObserver(() => placeRail(column, rail, true)).observe(column);
+      column.__ziaRailRo?.disconnect();
+      column.__ziaRailRo = new ResizeObserver(() => placeRail(column, rail, true));
+      column.__ziaRailRo.observe(column);
     }
     placeRail(column, rail, !rail.hasAttribute("placed"));
   }
@@ -259,17 +284,38 @@
 
     // the Library is only made the first time it's opened
     let watched = null;
+    let sectionRaf = 0;
+    let pendingRail = false;
+    let pendingOpen = false;
     const sectionWatcher = new MutationObserver((records) => {
-      addButtons(watched);
-      safely("library: space inks", () => inkLibrarySpaces(watched));
-      safely("library: group icons", () => iconLibraryGroups(watched));
       if (!records.every((record) => record.target.classList?.contains("zia-library-rail"))) {
-        safely("library: rail", () => railLibrarySections(watched));
+        pendingRail = true;
       }
       if (records.some((record) => record.target === watched && record.attributeName === "open") && watched.hasAttribute("open")) {
-        safely("library: rows", matchLibraryRowsToTabs);
-        safely("library: page overlap", () => fitLibraryToPage(watched));
+        pendingOpen = true;
       }
+      if (sectionRaf) {
+        return;
+      }
+      sectionRaf = requestAnimationFrame(() => {
+        sectionRaf = 0;
+        const doRail = pendingRail;
+        const doOpen = pendingOpen;
+        pendingRail = pendingOpen = false;
+        if (!watched) {
+          return;
+        }
+        addButtons(watched);
+        safely("library: space inks", () => inkLibrarySpaces(watched));
+        safely("library: group icons", () => iconLibraryGroups(watched));
+        if (doRail) {
+          safely("library: rail", () => railLibrarySections(watched));
+        }
+        if (doOpen && watched.hasAttribute("open")) {
+          safely("library: rows", matchLibraryRowsToTabs);
+          safely("library: page overlap", () => fitLibraryToPage(watched));
+        }
+      });
     });
     const watchLibrary = () => {
       const library = document.querySelector("zen-library");
@@ -287,7 +333,29 @@
       new MutationObserver(watchLibrary).observe(toolbox.parentNode, { childList: true });
     }
     watchLibrary();
-    window.addEventListener("resize", () => watched && safely("library: page overlap", () => fitLibraryToPage(watched)));
+    let resizeRaf = 0;
+    const onResize = () => {
+      if (!watched || resizeRaf) {
+        return;
+      }
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (watched) {
+          safely("library: page overlap", () => fitLibraryToPage(watched));
+        }
+      });
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("unload", () => {
+      sectionWatcher.disconnect();
+      window.removeEventListener("resize", onResize);
+      if (sectionRaf) {
+        cancelAnimationFrame(sectionRaf);
+      }
+      if (resizeRaf) {
+        cancelAnimationFrame(resizeRaf);
+      }
+    });
     // (and before the downloads fan out above the Library button)
     document.getElementById("zen-library-button")?.addEventListener("mouseenter", () => safely("library: rows", matchLibraryRowsToTabs));
     safely("library: rows", matchLibraryRowsToTabs);

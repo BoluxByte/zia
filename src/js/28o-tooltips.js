@@ -66,13 +66,22 @@
     // growing, say), so the rewording is put back whenever the tip or the
     // marks it's set off change. (A tip is only set when it differs, so
     // this settles.)
-    new MutationObserver(retipAll).observe(gBrowser.tabContainer, {
+    new MutationObserver((records) => {
+      const seen = new Set();
+      for (const record of records) {
+        const tab = record.target?.closest?.(".tabbrowser-tab");
+        if (tab && !seen.has(tab)) {
+          seen.add(tab);
+          retip(tab);
+        }
+      }
+    }).observe(gBrowser.tabContainer, {
       subtree: true,
       attributes: true,
       attributeFilter: ["zen-glance-tab", "pinned", "tooltiptext", "data-l10n-args"],
     });
     for (const type of ["TabOpen", "TabPinned", "TabUnpinned"]) {
-      gBrowser.tabContainer.addEventListener(type, retipAll);
+      gBrowser.tabContainer.addEventListener(type, (event) => retip(event.target));
     }
     retipAll();
   }
@@ -118,14 +127,15 @@
         stash(el);
       }
     };
-    // (the window itself, not the sidebar's box: the top row's add-ons
-    // sit outside it. New buttons — an add-on installed, a space made —
-    // are stashed as they land, and a tip Zen rewrites is re-stashed,
-    // the wrapper's along with the button's.)
+    // Scope observation to toolbar containers (never document.documentElement) and
+    // ignore tooltiptext removals so stash() never self-retriggers.
     stashUnder(document);
-    new MutationObserver((records) => {
+    const tipObs = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === "attributes") {
+          if (record.target?.getAttribute?.("tooltiptext") === null) {
+            continue;
+          }
           if (record.target?.matches?.(TIPPED) || record.target?.querySelector?.(TIPPED)) {
             stash(record.target);
           }
@@ -135,7 +145,13 @@
           }
         }
       }
-    }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["tooltiptext"] });
+    });
+    for (const sel of ["#nav-bar", "#PersonalToolbar", "#TabsToolbar", "#zen-sidebar-foot-buttons"]) {
+      const container = document.querySelector(sel);
+      if (container) {
+        tipObs.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ["tooltiptext"] });
+      }
+    }
 
     let card = null;
     let current = null;
@@ -162,24 +178,37 @@
       card.style.transformOrigin = `center ${below ? "top" : "bottom"}`;
     };
 
+    const tipTextOf = (el) => {
+      for (let n = el; n && !inPopup(n); n = n.parentElement) {
+        const stashed = n.getAttribute?.(TIP_ATTR);
+        if (stashed) {
+          return stashed;
+        }
+        if (n.matches?.("toolbar, #navigator-toolbox")) {
+          break;
+        }
+      }
+      return el.getAttribute("tooltiptext") || el.getAttribute("aria-label") || el.getAttribute("label") || "";
+    };
+
     const show = (el) => {
-      const text =
-        el.getAttribute(TIP_ATTR) ||
-        el.getAttribute("tooltiptext") ||
-        el.getAttribute("aria-label") ||
-        el.getAttribute("label") ||
-        "";
+      const text = tipTextOf(el);
       if (!text.trim()) {
         return;
       }
       if (!card) {
         card = document.createElementNS(XHTML_NS, "div");
         card.id = "zia-tip-card";
+        card.setAttribute("role", "tooltip");
         card.hidden = true;
         root.appendChild(card);
       }
       const wasUp = cardUp();
+      if (current && current !== el && current.getAttribute("aria-describedby") === "zia-tip-card") {
+        current.removeAttribute("aria-describedby");
+      }
       current = el;
+      el.setAttribute("aria-describedby", "zia-tip-card");
       card.textContent = text;
       card.hidden = false;
       place(el);
@@ -199,6 +228,10 @@
     const hide = () => {
       clearTimeout(showTimer);
       clearTimeout(hideTimer);
+      hovered = null;
+      if (current?.getAttribute?.("aria-describedby") === "zia-tip-card") {
+        current.removeAttribute("aria-describedby");
+      }
       current = null;
       if (card && !card.hidden && !card.hasAttribute("zia-closing")) {
         card.removeAttribute("zia-snap");
@@ -293,6 +326,18 @@
       clearTimeout(showTimer);
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, TIP_GRACE);
+    });
+    root.addEventListener("focusin", (event) => {
+      const el = tippedTarget(event.target);
+      if (el && el.matches(":focus-visible")) {
+        clearTimeout(hideTimer);
+        show(el);
+      }
+    });
+    root.addEventListener("focusout", (event) => {
+      if (current && event.target === current) {
+        hide();
+      }
     });
     for (const type of ["mousedown", "dragstart", "contextmenu", "popupshown"]) {
       window.addEventListener(type, () => hide(), true);

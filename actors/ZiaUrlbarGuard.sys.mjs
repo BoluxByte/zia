@@ -13,6 +13,7 @@
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const ANSWER_MS = 1000;
+const LATE_COOLDOWN_MS = 30000;
 // where Zen's and Firefox's own providers come from
 const BUILT_IN = /^(moz-src|resource):|^chrome:\/\/(browser|global)\//;
 
@@ -29,22 +30,29 @@ function guard(provider) {
     return;
   }
   const isActive = provider.isActive;
-  // the ask that went past its second, until it answers
+  // the ask that went past its second, with a cooldown so a hung provider can recover later
   let late = null;
+  let lateUntil = 0;
   provider.isActive = function (...args) {
-    if (late) {
+    if (late && Date.now() < lateUntil) {
       return Promise.resolve(false);
     }
-    let asked;
+    let result;
     try {
-      asked = Promise.resolve(isActive.apply(this, args));
+      result = isActive.apply(this, args);
     } catch (err) {
-      asked = Promise.reject(err);
+      return Promise.reject(err);
     }
+    // Fast path for synchronous isActive returns: zero timers or extra promises
+    if (!result || typeof result.then !== "function") {
+      return Promise.resolve(Boolean(result));
+    }
+    const asked = Promise.resolve(result);
     let timer = 0;
     const gaveUp = new Promise((resolve) => {
       timer = setTimeout(() => {
         late = asked;
+        lateUntil = Date.now() + LATE_COOLDOWN_MS;
         resolve(false);
       }, ANSWER_MS);
     });
@@ -54,6 +62,7 @@ function guard(provider) {
         clearTimeout(timer);
         if (late === asked) {
           late = null;
+          lateUntil = 0;
         }
       });
     return Promise.race([asked, gaveUp]);

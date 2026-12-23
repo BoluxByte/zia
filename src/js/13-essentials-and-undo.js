@@ -52,9 +52,23 @@
   const UNDO_WINDOW_MS = 10000;
   const undoState = { closedAt: 0, closed: [] };
 
-  // The page a tab shows, read from its saved state so it works for tabs that
-  // haven't loaded yet.
+  // The page a tab shows, read cheaply before touching SessionStore JSON.
   function savedUrlOf(tab) {
+    const spec = tab.linkedBrowser?.currentURI?.spec || "";
+    if (!tab.hasAttribute("pending") && spec && spec !== "about:blank") {
+      return spec;
+    }
+    try {
+      const lazy = window.SessionStore?.getLazyTabValue?.(tab, "url");
+      if (lazy) {
+        return lazy;
+      }
+    } catch (err) {
+      noteError("essentials and undo: savedUrlOf lazy", err);
+    }
+    if (spec && spec !== "about:blank") {
+      return spec;
+    }
     try {
       const state = JSON.parse(window.SessionStore.getTabState(tab));
       const entry = state.entries?.[(state.index || state.entries.length) - 1];
@@ -64,7 +78,7 @@
     } catch (err) {
       noteError("essentials and undo: savedUrlOf", err);
     }
-    return tab.linkedBrowser?.currentURI?.spec || "";
+    return spec;
   }
 
   // Where a closing tab lived, so undo can put it back in its folder or split.
@@ -226,7 +240,13 @@
           return;
         }
         const target = event.composedTarget || event.target;
-        if (target?.localName === "input" || target?.localName === "textarea" || target?.isContentEditable) {
+        if (
+          target?.localName === "input" ||
+          target?.localName === "textarea" ||
+          target?.localName === "browser" ||
+          document.activeElement?.localName === "browser" ||
+          target?.isContentEditable
+        ) {
           return;
         }
         event.preventDefault();

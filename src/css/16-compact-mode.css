@@ -416,9 +416,11 @@
        drawn as a layer Firefox composites itself, it can. (From Floaty UI.) Only
        while the sidebar or toolbar is out over it (as Zen shows them): drawn that
        way, an HDR video loses its HDR, washed out (#561) */
-    &:is([zen-renaming-tab="true"], :has(#navigator-toolbox:is([zen-has-hover], [zen-user-show], [zen-has-empty-tab], [flash-popup], [has-popup-menu], [movingtab], [zen-compact-mode-active], [animate="true"])), :has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu], [zen-compact-mode-active]))) #tabbrowser-tabpanels .browserSidebarContainer {
-      will-change: transform !important;
-      backface-visibility: hidden !important;
+    @media (-moz-platform: macos) {
+      &:is([zen-renaming-tab="true"], :has(#navigator-toolbox:is([zen-has-hover], [zen-user-show], [zen-has-empty-tab], [flash-popup], [has-popup-menu], [movingtab], [zen-compact-mode-active], [animate="true"])), :has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu], [zen-compact-mode-active]))) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay) {
+        will-change: transform !important;
+        backface-visibility: hidden !important;
+      }
     }
   }
 }

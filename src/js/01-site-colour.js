@@ -48,9 +48,7 @@
       setFlag("zia-site-light", lightFallback);
       setFlag("zia-site-dark", !lightFallback);
       setFlag("zia-site-mid", false);
-      if (!lightFallback) {
-        updateDarkSiteInk(fallback, brightnessOf(fallback), true);
-      }
+      updateDarkSiteInk(lightFallback ? null : fallback, lightFallback ? 0 : brightnessOf(fallback), true);
       return;
     }
     root.style.setProperty("--zia-site-bg", cssColor(rgb));
@@ -277,13 +275,16 @@
     const buckets = new Map();
     for (let i = 0; i < data.length; i += 4) {
       const key = ((data[i] >> 3) << 13) | ((data[i + 1] >> 3) << 8) | ((data[i + 2] >> 3) << 3) | (data[i + 3] >> 5);
-      const bucket = buckets.get(key) || { count: 0, r: 0, g: 0, b: 0, a: 0 };
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { count: 0, r: 0, g: 0, b: 0, a: 0 };
+        buckets.set(key, bucket);
+      }
       bucket.count++;
       bucket.r += data[i];
       bucket.g += data[i + 1];
       bucket.b += data[i + 2];
       bucket.a += data[i + 3];
-      buckets.set(key, bucket);
     }
     let best = null;
     for (const bucket of buckets.values()) {
@@ -303,16 +304,44 @@
       share: best.count / (data.length / 4),
     };
   }
-  function parseColor(text) {
-    // (colour mixes compute to color(srgb r g b / a), each 0 to 1: read as
-    // 0 to 255, a space's colour came out black and see-through)
-    const srgb = text.match(/^color\(srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)(?:\s*\/\s*([\d.e-]+))?/);
-    if (srgb) {
-      const [r, g, b] = srgb.slice(1, 4).map((c) => Math.round(Math.min(1, Math.max(0, Number(c))) * 255));
-      return [r, g, b, Math.round((srgb[4] === undefined ? 1 : Number(srgb[4])) * 255)];
+  function parseAlpha(token, fallback = 1) {
+    if (token === undefined || token === "") {
+      return fallback;
     }
-    const parts = text.match(/[\d.]+/g)?.map(Number) || [];
-    return parts.length >= 3 ? [parts[0], parts[1], parts[2], Math.round((parts[3] ?? 1) * 255)] : [0, 0, 0, 0];
+    const raw = String(token).trim();
+    const num = parseFloat(raw);
+    if (!Number.isFinite(num)) {
+      return fallback;
+    }
+    return Math.min(1, Math.max(0, raw.endsWith("%") ? num / 100 : num));
+  }
+
+  function parseColor(text) {
+    const raw = String(text || "").trim();
+    // (colour mixes compute to color(srgb r g b / a) or color(display-p3 r g b / a),
+    // each channel 0 to 1: read as 0 to 255, and skip the "3" in "display-p3")
+    const space = raw.match(/^color\((?:srgb|display-p3|srgb-linear|a98-rgb|prophoto-rgb|rec2020)\s+([\d.eE+-]+%?)\s+([\d.eE+-]+%?)\s+([\d.eE+-]+%?)(?:\s*\/\s*([\d.eE+-]+%?))?\s*\)$/i);
+    if (space) {
+      const ch = (v) => {
+        const n = parseFloat(v);
+        const unit = v.endsWith("%") ? n / 100 : n;
+        return Math.round(Math.min(1, Math.max(0, Number.isFinite(unit) ? unit : 0)) * 255);
+      };
+      return [ch(space[1]), ch(space[2]), ch(space[3]), Math.round(parseAlpha(space[4], 1) * 255)];
+    }
+    const rgb = raw.match(/^rgba?\(\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.eE+-]+%?))?\s*\)$/i);
+    if (rgb) {
+      const ch = (v) => {
+        const n = parseFloat(v);
+        return Math.round(Math.min(255, Math.max(0, v.endsWith("%") ? (n / 100) * 255 : n)));
+      };
+      return [ch(rgb[1]), ch(rgb[2]), ch(rgb[3]), Math.round(parseAlpha(rgb[4], 1) * 255)];
+    }
+    const hex = rgbOfHex(raw);
+    if (hex) {
+      return [...hex, 255];
+    }
+    return [0, 0, 0, 0];
   }
 
   function colorOver(top, bottom) {
@@ -463,16 +492,16 @@
   // scroll, so a page that changes later (or has a thin strip at its top) could
   // leave it wrong. Every few seconds, and on focus or resize, the settled tab is
   // read again; two readings agreeing with each other, not the toolbar, correct it.
-  const CHECK_EVERY = 3000;
+  const CHECK_EVERY = 8000;
   const CHECK_DISTANCE = 24;
   let checkSuspect = null;
   let checking = false;
 
   async function checkColor() {
     const browser = gBrowser.selectedBrowser;
-    if (checking || document.hidden || !siteColorOn() || !browser || isErrorPage(browser) || isLoading(browser) ||
+    if (checking || document.hidden || !document.hasFocus() || !siteColorOn() || !browser || isErrorPage(browser) || isLoading(browser) ||
         scrollTimer || scrollSampling || !colorCache.has(browser) || colorPick || manualSiteColor(browser) ||
-        (showsThrough(browser) && chromeOverPage())) {
+        showsThrough(browser)) {
       return;
     }
     checking = true;
@@ -502,21 +531,60 @@
     checkSuspect = null;
     applyColor(reading.rgb);
     colorCache.set(browser, reading.rgb);
-    rememberSiteColor(browser, reading.rgb);
+    if (!(scrollPositions.get(browser)?.y > 0)) {
+      rememberSiteColor(browser, reading.rgb);
+    }
   }
 
   function watchColorDrift() {
-    setInterval(checkColor, CHECK_EVERY);
-    const soon = () => setTimeout(checkColor, 400);
-    document.addEventListener("visibilitychange", soon);
-    window.addEventListener("focus", soon);
-    window.addEventListener("resize", () => {
+    let timer = 0;
+    const stopTimer = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = 0;
+      }
+    };
+    const startTimer = () => {
+      if (!timer && !document.hidden) {
+        timer = setInterval(checkColor, CHECK_EVERY);
+      }
+    };
+    const soon = () => {
+      if (document.hidden) {
+        stopTimer();
+        return;
+      }
+      startTimer();
+      setTimeout(checkColor, 400);
+    };
+    const onResize = () => {
       clearTimeout(watchColorDrift.resizeTimer);
       watchColorDrift.resizeTimer = setTimeout(checkColor, 500);
-    });
+    };
+    const schemeQuery = matchMedia("(prefers-color-scheme: dark)");
+    const onScheme = () => {
+      appliedColorKey = null;
+      updateColor();
+    };
+    document.addEventListener("visibilitychange", soon);
+    window.addEventListener("focus", soon);
+    window.addEventListener("blur", stopTimer);
+    window.addEventListener("resize", onResize);
+    schemeQuery.addEventListener("change", onScheme);
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
       checkSuspect = null;
     });
+    window.addEventListener("unload", () => {
+      stopTimer();
+      clearTimeout(watchColorDrift.resizeTimer);
+      clearScheduledColors();
+      document.removeEventListener("visibilitychange", soon);
+      window.removeEventListener("focus", soon);
+      window.removeEventListener("blur", stopTimer);
+      window.removeEventListener("resize", onResize);
+      schemeQuery.removeEventListener("change", onScheme);
+    }, { once: true });
+    startTimer();
   }
 
   // optional: the address pop-up takes the toolbar's colour as it opens, frozen
@@ -567,6 +635,21 @@
   let siteColors = null;
   let siteColorsSaveTimer = null;
 
+  function flushSiteColors() {
+    if (!siteColorsSaveTimer) {
+      return;
+    }
+    clearTimeout(siteColorsSaveTimer);
+    siteColorsSaveTimer = null;
+    if (siteColors) {
+      try {
+        Services.prefs.setStringPref(SITE_COLORS_PREF, JSON.stringify(Object.fromEntries(siteColors)));
+      } catch (err) {
+        noteError("site colour: flushSiteColors", err);
+      }
+    }
+  }
+
   function siteKey(browser) {
     try {
       const uri = browser.currentURI;
@@ -590,6 +673,9 @@
   }
 
   function rememberSiteColor(browser, rgb) {
+    if (window.PrivateBrowsingUtils?.isBrowserPrivate?.(browser) || window.PrivateBrowsingUtils?.isWindowPrivate?.(window)) {
+      return;
+    }
     const host = siteKey(browser);
     if (!host) {
       return;
@@ -605,12 +691,15 @@
       colors.delete(colors.keys().next().value);
     }
     if (!siteColorsSaveTimer) {
-      siteColorsSaveTimer = setTimeout(() => {
-        siteColorsSaveTimer = null;
-        Services.prefs.setStringPref(SITE_COLORS_PREF, JSON.stringify(Object.fromEntries(siteColors)));
-      }, 20000);
+      siteColorsSaveTimer = setTimeout(flushSiteColors, 20000);
     }
   }
+  watchPrefs(SITE_COLORS_PREF, () => {
+    if (!siteColorsSaveTimer) {
+      siteColors = null;
+    }
+  });
+  window.addEventListener("unload", flushSiteColors, { once: true });
 
   function rememberedSiteColor(browser) {
     const host = siteKey(browser);
@@ -635,8 +724,23 @@
     requestAnimationFrame(() => requestAnimationFrame(() => setFlag("zia-color-snap", false)));
   }
 
-  function scheduleColor(delay) {
-    setTimeout(() => updateColor(), delay);
+  let scheduledColorTimers = [];
+
+  function clearScheduledColors() {
+    for (const id of scheduledColorTimers) {
+      clearTimeout(id);
+    }
+    scheduledColorTimers = [];
+  }
+
+  function scheduleColor(delay, browser = gBrowser.selectedBrowser) {
+    const id = setTimeout(() => {
+      scheduledColorTimers = scheduledColorTimers.filter((t) => t !== id);
+      if (browser === gBrowser.selectedBrowser) {
+        updateColor();
+      }
+    }, delay);
+    scheduledColorTimers.push(id);
   }
 
   let pageHelperWorks = false;
@@ -669,16 +773,26 @@
     if (browser !== gBrowser.selectedBrowser || isErrorPage(browser)) {
       return;
     }
+    clearScheduledColors();
     updateColor(false, true);
     // (the last for pages that recolour their header once their scripts run: GitHub)
-    for (const ms of [150, 450, 1200, 2800, 5000]) {
-      setTimeout(() => updateColor(false, isLoading(browser)), ms);
+    for (const ms of [200, 1200, 3200]) {
+      const id = setTimeout(() => {
+        scheduledColorTimers = scheduledColorTimers.filter((t) => t !== id);
+        if (browser === gBrowser.selectedBrowser) {
+          updateColor(false, isLoading(browser));
+        }
+      }, ms);
+      scheduledColorTimers.push(id);
     }
   };
 
   window.ziaOnPageScroll = (browser, position) => {
     if (position) {
-      pageHelperWorks = true;
+      if (!pageHelperWorks) {
+        pageHelperWorks = true;
+        detachScrollFallback?.();
+      }
       scrollPositions.set(browser, { x: position.x || 0, y: position.y || 0 });
     }
     if (browser !== gBrowser.selectedBrowser || isLoading(browser) || isErrorPage(browser)) {
@@ -686,6 +800,8 @@
     }
     requestScrollSample();
   };
+
+  let detachScrollFallback = null;
 
   function watchScrollInput() {
     const panels = document.getElementById("tabbrowser-tabpanels");
@@ -696,6 +812,7 @@
     let followUps = [];
     const onInput = () => {
       if (pageHelperWorks) {
+        detachScrollFallback?.();
         return;
       }
       window.ziaOnPageScroll(gBrowser.selectedBrowser);
@@ -704,29 +821,50 @@
         setTimeout(() => window.ziaOnPageScroll(gBrowser.selectedBrowser), ms)
       );
     };
-    panels.addEventListener("wheel", onInput, { passive: true, capture: true });
-    panels.addEventListener("mouseup", onInput, { capture: true });
-    window.addEventListener("keyup", (event) => {
+    const onKeyUp = (event) => {
       if (SCROLL_KEYS.has(event.key)) {
         onInput();
       }
-    });
+    };
+    const detach = () => {
+      followUps.forEach(clearTimeout);
+      followUps = [];
+      panels.removeEventListener("wheel", onInput, true);
+      panels.removeEventListener("mouseup", onInput, true);
+      window.removeEventListener("keyup", onKeyUp);
+      detachScrollFallback = null;
+    };
+    detachScrollFallback = detach;
+    panels.addEventListener("wheel", onInput, { passive: true, capture: true });
+    panels.addEventListener("mouseup", onInput, { capture: true });
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("unload", detach, { once: true });
   }
 
   // PDFs in Dia's look (actors/ZiaPdfChild.sys.mjs). The query string
   // changes every session: Firefox caches these modules by address, and
   // would otherwise keep running an older copy after Zia updates.
   function registerPdfActor() {
+    const sharePdfPref = () => {
+      Services.ppmm.sharedData.set("zia:pdf-dia-style", Services.prefs.getBoolPref("zia.pdf.dia-style", true));
+      Services.ppmm.sharedData.flush();
+    };
+    watchPrefs("zia.pdf.dia-style", sharePdfPref);
+    sharePdfPref();
     registerActor("ZiaPdf", { DOMContentLoaded: {} }, "the PDF view", { version: `?v=${Date.now()}` });
   }
 
   // Which tabs show a video on screen, in any of their frames, for Zia's see-through
-  // surfaces to go solid over them (actors/ZiaVideoChild.sys.mjs, watchVideoInView)
+  // surfaces to go solid over them (actors/ZiaVideoChild.sys.mjs, watchVideoInView).
+  // macOS-only CoreAnimation backdrop-blur workaround (#564).
   function registerVideoActor() {
+    if (AppConstants.platform !== "macosx") {
+      return;
+    }
     const media = { capture: true, mozSystemGroup: true };
     registerActor(
       "ZiaVideo",
-      { loadeddata: media, playing: media, pause: media, emptied: media, resize: media, pagehide: {} },
+      { loadeddata: media, playing: media, pause: media, emptied: media, pagehide: {}, pageshow: {} },
       "the video helper",
       { version: `?v=${Date.now()}`, allFrames: true }
     );
@@ -744,10 +882,15 @@
     const update = () =>
       setFlag(
         "zia-video",
-        !Services.prefs.getBoolPref("zia.glass.blur-over-video", false) &&
+        AppConstants.platform === "macosx" &&
+          !Services.prefs.getBoolPref("zia.glass.blur-over-video", false) &&
           !!panels.querySelector(':scope > .browserSidebarContainer:is(.deck-selected, [zen-split="true"]) browser[zia-video]')
       );
-    new MutationObserver(update).observe(panels, { subtree: true, attributeFilter: ["class", "zen-split", "zia-video"] });
+    window.ziaUpdateVideoInView = update;
+    if (AppConstants.platform === "macosx") {
+      new MutationObserver(update).observe(panels, { attributes: true, attributeFilter: ["zen-split-view"] });
+      gBrowser.tabContainer.addEventListener("TabSelect", update);
+    }
     watchPrefs("zia.glass.blur-over-video", update);
     update();
   }

@@ -51,13 +51,22 @@
 
   const PROVIDER_DEFAULT_MODELS = {
     mistral: "mistral-small-latest",
-    openai: "gpt-4.1-mini",
-    anthropic: "claude-sonnet-4-0",
-    google: "gemini-2.5-flash",
+    openai: "gpt-6-luna",
+    anthropic: "claude-haiku-5-5",
+    google: "gemini-3.8-flash",
     ollama: "llama3.2",
-    openrouter: "openai/gpt-4.1-mini",
-    openai_compat: "openai/gpt-4.1-mini"
+    openrouter: "openai/gpt-6-luna",
+    openai_compat: "openai/gpt-6-luna"
   };
+
+  const NON_CHAT_MODEL_RE = /^(?:text-embedding|embedding|whisper|tts-|dall-e|gpt-image|omni-moderation|text-moderation|mistral-embed|veo-|imagen-|aqa)/i;
+
+  function redact(text) {
+    return String(text || "")
+      .replace(/Bearer\s+[^\s"']+/gi, "Bearer [hidden]")
+      .replace(/((?:api[_-]?)?key|token|secret)(["']?\s*[:=]\s*["']?)[^\s"'&,]+/gi, "$1$2[hidden]")
+      .replace(/\b(?:sk-[a-zA-Z0-9_-]{12,}|AIza[a-zA-Z0-9_-]{20,})\b/g, "[hidden]");
+  }
 
   /** @type {Map<string, { models: Array<{value: string, label: string}>, fetchedAt: number }>} */
   const providerModelCache = new Map();
@@ -66,7 +75,7 @@
   const seenWarnings = new Set();
 
   function logWarn(...args) {
-    console.warn("[Tidy Downloads][AI Models]", ...args);
+    console.warn("[Tidy Downloads][AI Models]", ...args.map((arg) => (typeof arg === "string" ? redact(arg) : arg)));
   }
 
   // Model lists are refreshed whenever the settings DOM changes, so an unreachable provider
@@ -107,9 +116,23 @@
     return Cc["@mozilla.org/appshell/window-mediator;1"].getService(Ci.nsIWindowMediator);
   }
 
+  function safeEndpointBase(raw, fallback) {
+    const value = String(raw || fallback).trim() || fallback;
+    try {
+      const url = new URL(value);
+      const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname.toLowerCase());
+      if (url.protocol === "https:" || (url.protocol === "http:" && isLoopback)) {
+        return value;
+      }
+    } catch (_e) {
+      /* fall through */
+    }
+    return fallback;
+  }
+
   function normalizeOllamaHost(rawUrl) {
     const fallback = "http://localhost:11434";
-    const raw = String(rawUrl || fallback).trim() || fallback;
+    const raw = safeEndpointBase(rawUrl, fallback);
     return raw
       .replace(/\/+$/, "")
       .replace(/\/v1\/chat\/completions$/i, "")
@@ -120,7 +143,7 @@
 
   function normalizeCompatBase(rawUrl) {
     const fallback = "https://openrouter.ai/api/v1";
-    const raw = String(rawUrl || fallback).trim() || fallback;
+    const raw = safeEndpointBase(rawUrl, fallback);
     return raw.replace(/\/+$/, "").replace(/\/chat\/completions$/i, "");
   }
 
@@ -173,8 +196,8 @@
           )
         );
       };
-      xhr.onerror = () => reject(new Error(`Network error listing models: ${url}`));
-      xhr.ontimeout = () => reject(new Error(`Timeout listing models: ${url}`));
+      xhr.onerror = () => reject(new Error(`Network error listing models: ${redact(url)}`));
+      xhr.ontimeout = () => reject(new Error(`Timeout listing models: ${redact(url)}`));
       xhr.open(options.method || "GET", url, true);
       const headers = options.headers || {};
       for (const [name, value] of Object.entries(headers)) {
@@ -194,7 +217,7 @@
     const out = [];
     for (const row of rows || []) {
       const id = normalizeModelId(row.id || row.name || "");
-      if (!id || seen.has(id)) continue;
+      if (!id || seen.has(id) || NON_CHAT_MODEL_RE.test(id)) continue;
       seen.add(id);
       const pretty = String(row.display_name || row.displayName || "").trim();
       out.push({ value: id, label: pretty && pretty !== id ? pretty : id });
@@ -223,12 +246,11 @@
 
   async function fetchGeminiNativeModelRows(apiKey, headers, timeoutMs) {
     const all = [];
-    const base =
-      "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=" +
-      encodeURIComponent(apiKey);
+    const base = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100";
+    const geminiHeaders = { ...headers, "x-goog-api-key": apiKey };
     let pageUrl = base;
     for (let page = 0; page < MAX_PAGES && pageUrl; page++) {
-      const data = await fetchJsonOnce(pageUrl, { headers }, timeoutMs);
+      const data = await fetchJsonOnce(pageUrl, { headers: geminiHeaders }, timeoutMs);
       all.push(...(data.models || []));
       const token = data.nextPageToken;
       pageUrl = token ? `${base}&pageToken=${encodeURIComponent(token)}` : null;
@@ -260,10 +282,7 @@
       return normalizeModelRows((data.models || []).map((m) => ({ id: m.name || m.model })));
     }
 
-    let url = getModelsListUrl(providerKey);
-    if (providerKey === "google" && auth.apiKey) {
-      url += (url.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(auth.apiKey);
-    }
+    const url = getModelsListUrl(providerKey);
 
     try {
       const rows = await fetchOpenAIStyleModelRows(url, headers, timeoutMs);
@@ -641,8 +660,9 @@
       logWarn("Could not observe model-list prefs:", e.message);
     }
 
+    let tabsProgressListener = null;
     if (window.gBrowser && typeof window.gBrowser.addTabsProgressListener === "function") {
-      window.gBrowser.addTabsProgressListener({
+      tabsProgressListener = {
         onLocationChange(browser, webProgress, _request, location) {
           if (webProgress && !webProgress.isTopLevel) return;
           const spec = location?.spec || browser?.currentURI?.spec || "";
@@ -658,17 +678,19 @@
           setTimeout(attach, 200);
           setTimeout(attach, 800);
           try {
-            browser.addEventListener("DOMContentLoaded", attach, true);
-            browser.addEventListener("load", attach, true);
+            browser.addEventListener("DOMContentLoaded", attach, { capture: true, once: true });
+            browser.addEventListener("load", attach, { capture: true, once: true });
           } catch (_e) {
             /* ignore */
           }
         }
-      });
+      };
+      window.gBrowser.addTabsProgressListener(tabsProgressListener);
     }
 
+    let windowListener = null;
     try {
-      const windowListener = {
+      windowListener = {
         onOpenWindow(xulWindow) {
           let domWindow = null;
           try {
@@ -699,28 +721,42 @@
       logWarn("Could not watch preferences windows:", e.message);
     }
 
+    let docCreatedObserver = null;
+    let observerService = null;
     try {
-      const observerService = Cc["@mozilla.org/observer-service;1"].getService(Ci.nsIObserverService);
-      observerService.addObserver(
-        {
-          observe(subject) {
-            const win = subject?.defaultView || subject;
-            const attach = () => tryAttachPreferencesFromWindow(win);
-            try {
-              win.addEventListener("load", attach, { once: true });
-            } catch (_e) {
-              /* ignore */
-            }
-            setTimeout(attach, 300);
-            setTimeout(attach, 1200);
+      observerService = Cc["@mozilla.org/observer-service;1"].getService(Ci.nsIObserverService);
+      docCreatedObserver = {
+        observe(subject) {
+          const win = subject?.defaultView || subject;
+          const attach = () => tryAttachPreferencesFromWindow(win);
+          try {
+            win.addEventListener("load", attach, { once: true });
+          } catch (_e) {
+            /* ignore */
           }
-        },
-        "chrome-document-global-created",
-        false
-      );
+          setTimeout(attach, 300);
+          setTimeout(attach, 1200);
+        }
+      };
+      observerService.addObserver(docCreatedObserver, "chrome-document-global-created", false);
     } catch (e) {
       logWarn("Could not observe chrome document creation:", e.message);
     }
+
+    window.addEventListener("unload", () => {
+      try {
+        prefsService.removeObserver("extensions.downloads.", modelPrefObserver);
+      } catch (_e) {}
+      try {
+        if (tabsProgressListener) window.gBrowser?.removeTabsProgressListener?.(tabsProgressListener);
+      } catch (_e) {}
+      try {
+        if (windowListener) getWindowMediator().removeListener(windowListener);
+      } catch (_e) {}
+      try {
+        if (docCreatedObserver && observerService) observerService.removeObserver(docCreatedObserver, "chrome-document-global-created");
+      } catch (_e) {}
+    }, { once: true });
 
     scanOpenPreferencesDocuments();
   }

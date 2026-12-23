@@ -133,9 +133,7 @@
       setFlag("zia-site-light", lightFallback);
       setFlag("zia-site-dark", !lightFallback);
       setFlag("zia-site-mid", false);
-      if (!lightFallback) {
-        updateDarkSiteInk(fallback, brightnessOf(fallback), true);
-      }
+      updateDarkSiteInk(lightFallback ? null : fallback, lightFallback ? 0 : brightnessOf(fallback), true);
       return;
     }
     root.style.setProperty("--zia-site-bg", cssColor(rgb));
@@ -362,13 +360,16 @@
     const buckets = new Map();
     for (let i = 0; i < data.length; i += 4) {
       const key = ((data[i] >> 3) << 13) | ((data[i + 1] >> 3) << 8) | ((data[i + 2] >> 3) << 3) | (data[i + 3] >> 5);
-      const bucket = buckets.get(key) || { count: 0, r: 0, g: 0, b: 0, a: 0 };
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { count: 0, r: 0, g: 0, b: 0, a: 0 };
+        buckets.set(key, bucket);
+      }
       bucket.count++;
       bucket.r += data[i];
       bucket.g += data[i + 1];
       bucket.b += data[i + 2];
       bucket.a += data[i + 3];
-      buckets.set(key, bucket);
     }
     let best = null;
     for (const bucket of buckets.values()) {
@@ -388,16 +389,44 @@
       share: best.count / (data.length / 4),
     };
   }
-  function parseColor(text) {
-    // (colour mixes compute to color(srgb r g b / a), each 0 to 1: read as
-    // 0 to 255, a space's colour came out black and see-through)
-    const srgb = text.match(/^color\(srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)(?:\s*\/\s*([\d.e-]+))?/);
-    if (srgb) {
-      const [r, g, b] = srgb.slice(1, 4).map((c) => Math.round(Math.min(1, Math.max(0, Number(c))) * 255));
-      return [r, g, b, Math.round((srgb[4] === undefined ? 1 : Number(srgb[4])) * 255)];
+  function parseAlpha(token, fallback = 1) {
+    if (token === undefined || token === "") {
+      return fallback;
     }
-    const parts = text.match(/[\d.]+/g)?.map(Number) || [];
-    return parts.length >= 3 ? [parts[0], parts[1], parts[2], Math.round((parts[3] ?? 1) * 255)] : [0, 0, 0, 0];
+    const raw = String(token).trim();
+    const num = parseFloat(raw);
+    if (!Number.isFinite(num)) {
+      return fallback;
+    }
+    return Math.min(1, Math.max(0, raw.endsWith("%") ? num / 100 : num));
+  }
+
+  function parseColor(text) {
+    const raw = String(text || "").trim();
+    // (colour mixes compute to color(srgb r g b / a) or color(display-p3 r g b / a),
+    // each channel 0 to 1: read as 0 to 255, and skip the "3" in "display-p3")
+    const space = raw.match(/^color\((?:srgb|display-p3|srgb-linear|a98-rgb|prophoto-rgb|rec2020)\s+([\d.eE+-]+%?)\s+([\d.eE+-]+%?)\s+([\d.eE+-]+%?)(?:\s*\/\s*([\d.eE+-]+%?))?\s*\)$/i);
+    if (space) {
+      const ch = (v) => {
+        const n = parseFloat(v);
+        const unit = v.endsWith("%") ? n / 100 : n;
+        return Math.round(Math.min(1, Math.max(0, Number.isFinite(unit) ? unit : 0)) * 255);
+      };
+      return [ch(space[1]), ch(space[2]), ch(space[3]), Math.round(parseAlpha(space[4], 1) * 255)];
+    }
+    const rgb = raw.match(/^rgba?\(\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.eE+-]+%?))?\s*\)$/i);
+    if (rgb) {
+      const ch = (v) => {
+        const n = parseFloat(v);
+        return Math.round(Math.min(255, Math.max(0, v.endsWith("%") ? (n / 100) * 255 : n)));
+      };
+      return [ch(rgb[1]), ch(rgb[2]), ch(rgb[3]), Math.round(parseAlpha(rgb[4], 1) * 255)];
+    }
+    const hex = rgbOfHex(raw);
+    if (hex) {
+      return [...hex, 255];
+    }
+    return [0, 0, 0, 0];
   }
 
   function colorOver(top, bottom) {
@@ -548,16 +577,16 @@
   // scroll, so a page that changes later (or has a thin strip at its top) could
   // leave it wrong. Every few seconds, and on focus or resize, the settled tab is
   // read again; two readings agreeing with each other, not the toolbar, correct it.
-  const CHECK_EVERY = 3000;
+  const CHECK_EVERY = 8000;
   const CHECK_DISTANCE = 24;
   let checkSuspect = null;
   let checking = false;
 
   async function checkColor() {
     const browser = gBrowser.selectedBrowser;
-    if (checking || document.hidden || !siteColorOn() || !browser || isErrorPage(browser) || isLoading(browser) ||
+    if (checking || document.hidden || !document.hasFocus() || !siteColorOn() || !browser || isErrorPage(browser) || isLoading(browser) ||
         scrollTimer || scrollSampling || !colorCache.has(browser) || colorPick || manualSiteColor(browser) ||
-        (showsThrough(browser) && chromeOverPage())) {
+        showsThrough(browser)) {
       return;
     }
     checking = true;
@@ -587,21 +616,60 @@
     checkSuspect = null;
     applyColor(reading.rgb);
     colorCache.set(browser, reading.rgb);
-    rememberSiteColor(browser, reading.rgb);
+    if (!(scrollPositions.get(browser)?.y > 0)) {
+      rememberSiteColor(browser, reading.rgb);
+    }
   }
 
   function watchColorDrift() {
-    setInterval(checkColor, CHECK_EVERY);
-    const soon = () => setTimeout(checkColor, 400);
-    document.addEventListener("visibilitychange", soon);
-    window.addEventListener("focus", soon);
-    window.addEventListener("resize", () => {
+    let timer = 0;
+    const stopTimer = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = 0;
+      }
+    };
+    const startTimer = () => {
+      if (!timer && !document.hidden) {
+        timer = setInterval(checkColor, CHECK_EVERY);
+      }
+    };
+    const soon = () => {
+      if (document.hidden) {
+        stopTimer();
+        return;
+      }
+      startTimer();
+      setTimeout(checkColor, 400);
+    };
+    const onResize = () => {
       clearTimeout(watchColorDrift.resizeTimer);
       watchColorDrift.resizeTimer = setTimeout(checkColor, 500);
-    });
+    };
+    const schemeQuery = matchMedia("(prefers-color-scheme: dark)");
+    const onScheme = () => {
+      appliedColorKey = null;
+      updateColor();
+    };
+    document.addEventListener("visibilitychange", soon);
+    window.addEventListener("focus", soon);
+    window.addEventListener("blur", stopTimer);
+    window.addEventListener("resize", onResize);
+    schemeQuery.addEventListener("change", onScheme);
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
       checkSuspect = null;
     });
+    window.addEventListener("unload", () => {
+      stopTimer();
+      clearTimeout(watchColorDrift.resizeTimer);
+      clearScheduledColors();
+      document.removeEventListener("visibilitychange", soon);
+      window.removeEventListener("focus", soon);
+      window.removeEventListener("blur", stopTimer);
+      window.removeEventListener("resize", onResize);
+      schemeQuery.removeEventListener("change", onScheme);
+    }, { once: true });
+    startTimer();
   }
 
   // optional: the address pop-up takes the toolbar's colour as it opens, frozen
@@ -652,6 +720,21 @@
   let siteColors = null;
   let siteColorsSaveTimer = null;
 
+  function flushSiteColors() {
+    if (!siteColorsSaveTimer) {
+      return;
+    }
+    clearTimeout(siteColorsSaveTimer);
+    siteColorsSaveTimer = null;
+    if (siteColors) {
+      try {
+        Services.prefs.setStringPref(SITE_COLORS_PREF, JSON.stringify(Object.fromEntries(siteColors)));
+      } catch (err) {
+        noteError("site colour: flushSiteColors", err);
+      }
+    }
+  }
+
   function siteKey(browser) {
     try {
       const uri = browser.currentURI;
@@ -675,6 +758,9 @@
   }
 
   function rememberSiteColor(browser, rgb) {
+    if (window.PrivateBrowsingUtils?.isBrowserPrivate?.(browser) || window.PrivateBrowsingUtils?.isWindowPrivate?.(window)) {
+      return;
+    }
     const host = siteKey(browser);
     if (!host) {
       return;
@@ -690,12 +776,15 @@
       colors.delete(colors.keys().next().value);
     }
     if (!siteColorsSaveTimer) {
-      siteColorsSaveTimer = setTimeout(() => {
-        siteColorsSaveTimer = null;
-        Services.prefs.setStringPref(SITE_COLORS_PREF, JSON.stringify(Object.fromEntries(siteColors)));
-      }, 20000);
+      siteColorsSaveTimer = setTimeout(flushSiteColors, 20000);
     }
   }
+  watchPrefs(SITE_COLORS_PREF, () => {
+    if (!siteColorsSaveTimer) {
+      siteColors = null;
+    }
+  });
+  window.addEventListener("unload", flushSiteColors, { once: true });
 
   function rememberedSiteColor(browser) {
     const host = siteKey(browser);
@@ -720,8 +809,23 @@
     requestAnimationFrame(() => requestAnimationFrame(() => setFlag("zia-color-snap", false)));
   }
 
-  function scheduleColor(delay) {
-    setTimeout(() => updateColor(), delay);
+  let scheduledColorTimers = [];
+
+  function clearScheduledColors() {
+    for (const id of scheduledColorTimers) {
+      clearTimeout(id);
+    }
+    scheduledColorTimers = [];
+  }
+
+  function scheduleColor(delay, browser = gBrowser.selectedBrowser) {
+    const id = setTimeout(() => {
+      scheduledColorTimers = scheduledColorTimers.filter((t) => t !== id);
+      if (browser === gBrowser.selectedBrowser) {
+        updateColor();
+      }
+    }, delay);
+    scheduledColorTimers.push(id);
   }
 
   let pageHelperWorks = false;
@@ -754,16 +858,26 @@
     if (browser !== gBrowser.selectedBrowser || isErrorPage(browser)) {
       return;
     }
+    clearScheduledColors();
     updateColor(false, true);
     // (the last for pages that recolour their header once their scripts run: GitHub)
-    for (const ms of [150, 450, 1200, 2800, 5000]) {
-      setTimeout(() => updateColor(false, isLoading(browser)), ms);
+    for (const ms of [200, 1200, 3200]) {
+      const id = setTimeout(() => {
+        scheduledColorTimers = scheduledColorTimers.filter((t) => t !== id);
+        if (browser === gBrowser.selectedBrowser) {
+          updateColor(false, isLoading(browser));
+        }
+      }, ms);
+      scheduledColorTimers.push(id);
     }
   };
 
   window.ziaOnPageScroll = (browser, position) => {
     if (position) {
-      pageHelperWorks = true;
+      if (!pageHelperWorks) {
+        pageHelperWorks = true;
+        detachScrollFallback?.();
+      }
       scrollPositions.set(browser, { x: position.x || 0, y: position.y || 0 });
     }
     if (browser !== gBrowser.selectedBrowser || isLoading(browser) || isErrorPage(browser)) {
@@ -771,6 +885,8 @@
     }
     requestScrollSample();
   };
+
+  let detachScrollFallback = null;
 
   function watchScrollInput() {
     const panels = document.getElementById("tabbrowser-tabpanels");
@@ -781,6 +897,7 @@
     let followUps = [];
     const onInput = () => {
       if (pageHelperWorks) {
+        detachScrollFallback?.();
         return;
       }
       window.ziaOnPageScroll(gBrowser.selectedBrowser);
@@ -789,29 +906,50 @@
         setTimeout(() => window.ziaOnPageScroll(gBrowser.selectedBrowser), ms)
       );
     };
-    panels.addEventListener("wheel", onInput, { passive: true, capture: true });
-    panels.addEventListener("mouseup", onInput, { capture: true });
-    window.addEventListener("keyup", (event) => {
+    const onKeyUp = (event) => {
       if (SCROLL_KEYS.has(event.key)) {
         onInput();
       }
-    });
+    };
+    const detach = () => {
+      followUps.forEach(clearTimeout);
+      followUps = [];
+      panels.removeEventListener("wheel", onInput, true);
+      panels.removeEventListener("mouseup", onInput, true);
+      window.removeEventListener("keyup", onKeyUp);
+      detachScrollFallback = null;
+    };
+    detachScrollFallback = detach;
+    panels.addEventListener("wheel", onInput, { passive: true, capture: true });
+    panels.addEventListener("mouseup", onInput, { capture: true });
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("unload", detach, { once: true });
   }
 
   // PDFs in Dia's look (actors/ZiaPdfChild.sys.mjs). The query string
   // changes every session: Firefox caches these modules by address, and
   // would otherwise keep running an older copy after Zia updates.
   function registerPdfActor() {
+    const sharePdfPref = () => {
+      Services.ppmm.sharedData.set("zia:pdf-dia-style", Services.prefs.getBoolPref("zia.pdf.dia-style", true));
+      Services.ppmm.sharedData.flush();
+    };
+    watchPrefs("zia.pdf.dia-style", sharePdfPref);
+    sharePdfPref();
     registerActor("ZiaPdf", { DOMContentLoaded: {} }, "the PDF view", { version: `?v=${Date.now()}` });
   }
 
   // Which tabs show a video on screen, in any of their frames, for Zia's see-through
-  // surfaces to go solid over them (actors/ZiaVideoChild.sys.mjs, watchVideoInView)
+  // surfaces to go solid over them (actors/ZiaVideoChild.sys.mjs, watchVideoInView).
+  // macOS-only CoreAnimation backdrop-blur workaround (#564).
   function registerVideoActor() {
+    if (AppConstants.platform !== "macosx") {
+      return;
+    }
     const media = { capture: true, mozSystemGroup: true };
     registerActor(
       "ZiaVideo",
-      { loadeddata: media, playing: media, pause: media, emptied: media, resize: media, pagehide: {} },
+      { loadeddata: media, playing: media, pause: media, emptied: media, pagehide: {}, pageshow: {} },
       "the video helper",
       { version: `?v=${Date.now()}`, allFrames: true }
     );
@@ -829,10 +967,15 @@
     const update = () =>
       setFlag(
         "zia-video",
-        !Services.prefs.getBoolPref("zia.glass.blur-over-video", false) &&
+        AppConstants.platform === "macosx" &&
+          !Services.prefs.getBoolPref("zia.glass.blur-over-video", false) &&
           !!panels.querySelector(':scope > .browserSidebarContainer:is(.deck-selected, [zen-split="true"]) browser[zia-video]')
       );
-    new MutationObserver(update).observe(panels, { subtree: true, attributeFilter: ["class", "zen-split", "zia-video"] });
+    window.ziaUpdateVideoInView = update;
+    if (AppConstants.platform === "macosx") {
+      new MutationObserver(update).observe(panels, { attributes: true, attributeFilter: ["zen-split-view"] });
+      gBrowser.tabContainer.addEventListener("TabSelect", update);
+    }
     watchPrefs("zia.glass.blur-over-video", update);
     update();
   }
@@ -867,8 +1010,10 @@
   // click the page or type a hex. A site with its own colour is never read again,
   // so it can't flicker.
   const MANUAL_COLORS_PREF = "zia.toolbar.manual-colors";
+  const MANUAL_COLORS_MAX = 200;
   let manualColors = null;
   let colorPick = null;
+  let colorPickAsk = 0;
 
   function loadManualColors() {
     if (manualColors) {
@@ -886,6 +1031,10 @@
     return manualColors;
   }
 
+  watchPrefs(MANUAL_COLORS_PREF, () => {
+    manualColors = null;
+  });
+
   function manualSiteColor(browser) {
     const host = browser && siteKey(browser);
     // (no site, as on Settings or an empty tab, is no colour: the empty key itself
@@ -900,7 +1049,12 @@
     }
     const colors = loadManualColors();
     if (rgb) {
+      delete colors[host];
       colors[host] = rgb.slice(0, 3).join(",");
+      const keys = Object.keys(colors);
+      for (let i = 0; i < keys.length - MANUAL_COLORS_MAX; i++) {
+        delete colors[keys[i]];
+      }
     } else {
       delete colors[host];
     }
@@ -972,6 +1126,7 @@
 
   async function startColorPick(browser) {
     endColorPick(false);
+    const ask = ++colorPickAsk;
     const stack = browser?.closest(".browserStack");
     const host = siteKey(browser);
     if (!stack || !host) {
@@ -983,7 +1138,7 @@
     } catch (err) {
       noteError("toolbar colour: snapshot", err);
     }
-    if (!shot || browser !== gBrowser.selectedBrowser) {
+    if (ask !== colorPickAsk || !shot || browser !== gBrowser.selectedBrowser) {
       return;
     }
 
@@ -1019,42 +1174,55 @@
     overlay.append(loupe, bar);
     stack.append(overlay);
 
+    const pageRect = browser.getBoundingClientRect();
+    const overlayRect = overlay.getBoundingClientRect();
+    let moveRaf = 0;
+    let lastMove = null;
     colorPick = { browser, overlay, shot, typed: null };
 
     // (kept for the site picking began on, should the page have moved on)
     const keep = (rgb) => {
       setManualSiteColor(host, rgb);
-      endColorPick(true);
+      endColorPick(true, rgb);
     };
 
     // (the point on the page itself: the overlay covers the page's whole stack, which since
     // Zen 1.26 can hold Zen's own toolbar above the page, as on local sites)
     const onPage = (event) => {
-      const page = browser.getBoundingClientRect();
-      const x = event.clientX - page.left;
-      const y = event.clientY - page.top;
-      return x >= 0 && y >= 0 && x < page.width && y < page.height ? { x, y } : null;
+      const x = event.clientX - pageRect.left;
+      const y = event.clientY - pageRect.top;
+      return x >= 0 && y >= 0 && x < pageRect.width && y < pageRect.height ? { x, y } : null;
     };
     overlay.addEventListener("mousemove", (event) => {
-      if (bar.contains(event.target)) {
-        loupe.hidden = true;
+      lastMove = event;
+      if (moveRaf) {
         return;
       }
-      const page = onPage(event);
-      if (!page) {
-        loupe.hidden = true;
-        return;
-      }
-      const rect = overlay.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      const rgb = colorAt(shot, page.x, page.y);
-      loupe.hidden = false;
-      loupe.style.translate = `${x + 14}px ${y + 14}px`;
-      swatch.style.backgroundColor = cssColor(rgb);
-      loupeHex.textContent = hexOf(rgb);
-      colorPick.typed = null;
-      showColor(rgb);
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        const ev = lastMove;
+        if (!ev || !colorPick || colorPick.overlay !== overlay) {
+          return;
+        }
+        if (bar.contains(ev.target)) {
+          loupe.hidden = true;
+          return;
+        }
+        const page = onPage(ev);
+        if (!page) {
+          loupe.hidden = true;
+          return;
+        }
+        const x = ev.clientX - overlayRect.left;
+        const y = ev.clientY - overlayRect.top;
+        const rgb = colorAt(shot, page.x, page.y);
+        loupe.hidden = false;
+        loupe.style.translate = `${x + 14}px ${y + 14}px`;
+        swatch.style.backgroundColor = cssColor(rgb);
+        loupeHex.textContent = hexOf(rgb);
+        colorPick.typed = null;
+        showColor(rgb);
+      });
     });
     overlay.addEventListener("mouseleave", () => {
       loupe.hidden = true;
@@ -1092,7 +1260,8 @@
     cancel.addEventListener("click", () => endColorPick(false));
   }
 
-  function endColorPick(kept) {
+  function endColorPick(kept, keptRgb = null) {
+    colorPickAsk++;
     if (!colorPick) {
       return;
     }
@@ -1100,8 +1269,10 @@
     colorPick = null;
     overlay.remove();
     if (kept) {
-      const manual = manualSiteColor(browser);
-      colorCache.set(browser, manual);
+      const manual = keptRgb || manualSiteColor(browser);
+      if (manual) {
+        colorCache.set(browser, manual);
+      }
       if (browser === gBrowser.selectedBrowser) {
         showColor(manual);
       }
@@ -1175,6 +1346,7 @@
     target: 0,
     active: false,
     finishing: false,
+    lastTime: 0,
     estimateTimer: null,
     hideTimer: null,
     frame: null,
@@ -1188,19 +1360,26 @@
     urlbarElement()?.style.setProperty("--zia-load-progress", loader.shown.toFixed(4));
   }
 
-  function animateLoader() {
+  function animateLoader(now = performance.now()) {
     loader.frame = null;
+    const dt = loader.lastTime ? Math.min(0.1, Math.max(0.001, (now - loader.lastTime) / 1000)) : 1 / 60;
+    loader.lastTime = now;
     const diff = loader.target - loader.shown;
-    const next = loader.shown + (Math.abs(diff) < 0.001 ? diff : diff * (loader.finishing ? 0.3 : 0.12));
+    const settled = Math.abs(diff) < 0.001;
+    const rate = loader.finishing ? 21 : 7.5;
+    const next = settled ? loader.target : loader.shown + diff * (1 - Math.exp(-rate * dt));
     loader.shown = Math.max(loader.shown, next);
     drawProgress();
     if (loader.finishing && loader.shown >= 0.999) {
       loader.finishing = false;
+      loader.lastTime = 0;
       loader.hideTimer = setTimeout(() => setFlag("zia-loading", false), 150);
       return;
     }
-    if (loader.active || loader.finishing) {
+    if (!settled && (loader.active || loader.finishing)) {
       loader.frame = requestAnimationFrame(animateLoader);
+    } else {
+      loader.lastTime = 0;
     }
   }
 
@@ -1233,6 +1412,7 @@
     loader.estimateTimer = setInterval(() => {
       if (loader.target < 0.9) {
         loader.target += (0.9 - loader.target) * 0.06;
+        runLoader();
       }
     }, 250);
     runLoader();
@@ -1241,6 +1421,7 @@
   function reportRealProgress(fraction) {
     if (loader.active && fraction > loader.target) {
       loader.target = Math.min(0.95, fraction);
+      runLoader();
     }
   }
 
@@ -1257,6 +1438,11 @@
 
   function cancelLoader() {
     stopLoaderTimers();
+    if (loader.frame) {
+      cancelAnimationFrame(loader.frame);
+      loader.frame = null;
+    }
+    loader.lastTime = 0;
     loader.active = false;
     loader.finishing = false;
     setFlag("zia-loading", false);
@@ -1372,13 +1558,17 @@
   let typedValue = "";
 
   // A site's address with nothing after it ends in a bare "/", which Zia
-  // leaves off: youtube.com, not youtube.com/.
-  const BARE_SLASH = /^([^/?#\s]+)\/$/;
+  // leaves off: youtube.com, not youtube.com/. Single-label intranet hosts
+  // keep their scheme and trailing slash so editing doesn't turn them into searches.
+  const BARE_SLASH = /^([^/?#\s]+\.[^/?#\s]+)\/$/;
 
   function plainAddress(value) {
     // (with "Full address" on, the address as it is: Firefox's own trimming, browser.urlbar.
     // trimHttps, decides on its scheme, #519)
     if (typeof value !== "string" || Services.prefs.getBoolPref(FULL_URL_PREF, false)) {
+      return value;
+    }
+    if (/^https?:\/\/[^/?#.:]+(?:\/|$)/i.test(value)) {
       return value;
     }
     return value.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(BARE_SLASH, "$1");
@@ -1481,23 +1671,23 @@
     // selecting only part of it ("youtub"). Unless the pointer itself moved,
     // that click selects the whole address however the text moved under it.
     let pressedAt = null;
+    let lastPointer = null;
+    const onPointerMove = (event) => {
+      lastPointer = pressedAt ? { x: event.screenX, y: event.screenY } : null;
+    };
+    const stopPointerMove = () => {
+      window.removeEventListener("mousemove", onPointerMove, true);
+    };
     urlbar.addEventListener(
       "mousedown",
       (event) => {
         pressedAt = holdWholeSelection ? { x: event.screenX, y: event.screenY } : null;
         lastPointer = null;
-      },
-      true
-    );
-    // While that click is held, a drag Firefox reads into the moving text is
-    // undone as it happens, before it's drawn (only fixed on release, the
-    // part-selection showed for a moment first). A real drag moves the
-    // pointer, and is left alone.
-    let lastPointer = null;
-    window.addEventListener(
-      "mousemove",
-      (event) => {
-        lastPointer = pressedAt ? { x: event.screenX, y: event.screenY } : null;
+        if (pressedAt) {
+          window.addEventListener("mousemove", onPointerMove, true);
+        } else {
+          stopPointerMove();
+        }
       },
       true
     );
@@ -1520,6 +1710,8 @@
       (event) => {
         const press = pressedAt;
         pressedAt = null;
+        holdWholeSelection = false;
+        stopPointerMove();
         if (!press || event.button !== 0 || Math.hypot(event.screenX - press.x, event.screenY - press.y) > 4) {
           return;
         }
@@ -1536,6 +1728,7 @@
     const release = () => {
       holdWholeSelection = false;
       pressedAt = null;
+      stopPointerMove();
     };
     urlbar.addEventListener("keydown", release, true);
     input.addEventListener("input", release);
@@ -1674,9 +1867,26 @@
     for (const item of navBar.querySelectorAll(":scope > *, #nav-bar-customization-target > *")) {
       observer.observe(item);
     }
-    new MutationObserver(soon).observe(navBar, { childList: true, subtree: true });
+    const childObs = new MutationObserver((records) => {
+      for (const rec of records) {
+        for (const node of rec.addedNodes) {
+          if (node.nodeType === 1) {
+            observer.observe(node);
+          }
+        }
+      }
+      soon();
+    });
+    childObs.observe(navBar, { childList: true });
+    const navTarget = document.getElementById("nav-bar-customization-target");
+    if (navTarget) {
+      childObs.observe(navTarget, { childList: true });
+    }
     watchPrefs(CENTER_BAR_PREF, soon);
-    window.addEventListener("unload", () => observer.disconnect());
+    window.addEventListener("unload", () => {
+      observer.disconnect();
+      childObs.disconnect();
+    }, { once: true });
     soon();
   }
 
@@ -1997,6 +2207,7 @@
   let movedIndicator = null;
   let movedFromSpace = null;
   let spaceAttrObserver = null;
+  let observedSpaceEl = null;
   const MIRRORED_SPACE_ATTRS = ["haspinnedtabs", "collapsedpinnedtabs"];
   // Where the open space's name and icon show: "top" of the sidebar, beside the window
   // buttons; the "icon" only there (with none, the slot has nothing to show); above the tabs,
@@ -2111,7 +2322,8 @@
       return;
     }
     // Only the browser's and mods' own icon files: never a web address or a
-    // file elsewhere on the computer.
+    // file elsewhere on the computer. Shown via <img> (SVG-as-image sandbox)
+    // so untrusted SVG markup never enters the chrome DOM directly.
     if (!isOwnIconUrl(icon)) {
       mark?.remove();
       return;
@@ -2127,34 +2339,18 @@
       return;
     }
     svgSlot.dataset.src = icon;
-    svgSlot.replaceChildren();
-    fetch(icon)
-      .then((response) => response.text())
-      .then((source) => {
-        if (svgSlot.dataset.src !== icon) {
-          return;
-        }
-        // (only a real SVG is parsed: anything else, or a file still
-        // carrying the build's # lines, logged an XML parsing error for
-        // every space)
-        const svgText = svgSourceOf(source);
-        if (!svgText) {
-          return;
-        }
-        const colored = svgText
-          .replace(/context-(?:fill|stroke)-opacity/g, "1")
-          .replace(/context-(?:fill|stroke)/g, "currentColor")
-          .replace(/\b(fill|stroke)="(?:#000(?:000)?|black)"/gi, '$1="currentColor"')
-          .replace(/(fill|stroke)\s*:\s*(?:#000(?:000)?|black)/gi, "$1:currentColor");
-        const parsed = new DOMParser().parseFromString(colored, "image/svg+xml");
-        const node = parsed.documentElement;
-        if (!node || node.localName !== "svg") {
-          return;
-        }
-        cleanSvg(node);
-        svgSlot.replaceChildren(document.importNode(node, true));
-      })
-      .catch(() => {});
+    const img = document.createElementNS(XHTML_NS, "img");
+    img.className = "zia-space-svg-img";
+    img.alt = "";
+    img.setAttribute("aria-hidden", "true");
+    img.addEventListener("error", () => {
+      if (svgSlot.dataset.src === icon) {
+        label.removeAttribute("zia-has-svg");
+        svgSlot.remove();
+      }
+    }, { once: true });
+    img.src = icon;
+    svgSlot.replaceChildren(img);
   }
 
   const OWN_ICON_SCHEMES = ["chrome:", "resource:"];
@@ -2164,24 +2360,6 @@
       return OWN_ICON_SCHEMES.includes(new URL(icon, "chrome://browser/content/browser.xhtml").protocol);
     } catch (err) {
       return false;
-    }
-  }
-
-  // An icon is only shapes: drop anything that could run or load something
-  // before it goes into the browser's own window.
-  function cleanSvg(svg) {
-    for (const node of svg.querySelectorAll("script, foreignObject, iframe, embed, object, audio, video")) {
-      node.remove();
-    }
-    for (const node of [svg, ...svg.querySelectorAll("*")]) {
-      for (const attr of [...node.attributes]) {
-        const name = attr.name.toLowerCase();
-        const value = attr.value.trim().toLowerCase();
-        const isLink = name === "href" || name.endsWith(":href") || name === "src";
-        if (name.startsWith("on") || (isLink && !value.startsWith("#")) || value.startsWith("javascript:")) {
-          node.removeAttributeNode(attr);
-        }
-      }
     }
   }
 
@@ -2213,6 +2391,8 @@
     if (inList) {
       indicator = null;
       spaceAttrObserver?.disconnect();
+      spaceAttrObserver = null;
+      observedSpaceEl = null;
       mirrorSpaceAttributes(null);
     }
 
@@ -2244,11 +2424,15 @@
     const blank = !!label && (place === "none" || (place === "icon" && !label.matches("[zia-has-icon], [zia-has-svg]")));
     setAttr(workspaceSlot, "zia-blank", blank ? "true" : null);
 
-    spaceAttrObserver?.disconnect();
     mirrorSpaceAttributes(space);
-    if (space) {
-      spaceAttrObserver = new MutationObserver(() => mirrorSpaceAttributes(space));
-      spaceAttrObserver.observe(space, { attributes: true, attributeFilter: MIRRORED_SPACE_ATTRS });
+    if (space !== observedSpaceEl) {
+      spaceAttrObserver?.disconnect();
+      spaceAttrObserver = null;
+      observedSpaceEl = space;
+      if (space) {
+        spaceAttrObserver = new MutationObserver(() => mirrorSpaceAttributes(space));
+        spaceAttrObserver.observe(space, { attributes: true, attributeFilter: MIRRORED_SPACE_ATTRS });
+      }
     }
     setFlag("zia-workspace-slot", !!indicator);
   }
@@ -2290,17 +2474,29 @@
     Services.prefs.addObserver(SINGLE_TOOLBAR_PREF, onLayout);
     window.addEventListener("unload", () => Services.prefs.removeObserver(SINGLE_TOOLBAR_PREF, onLayout), { once: true });
   }
+  function safeNewTabUrl(raw) {
+    try {
+      const url = new URL(raw);
+      return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
   function searchEngineHomePage(engine) {
     try {
       if (engine.searchForm) {
-        return engine.searchForm;
+        const safe = safeNewTabUrl(engine.searchForm);
+        if (safe) {
+          return safe;
+        }
       }
     } catch (err) {
       noteError("new tabs: searchEngineHomePage", err);
     }
     try {
       const prePath = engine.getSubmission("zia").uri.prePath;
-      return prePath ? `${prePath}/` : null;
+      return prePath ? safeNewTabUrl(`${prePath}/`) : null;
     } catch (err) {
       return null;
     }
@@ -2354,7 +2550,10 @@
     );
   }
 
+  let newTabApplyGen = 0;
+
   async function applyNewTabPage() {
+    const gen = ++newTabApplyGen;
     try {
       const AboutNewTabModule = aboutNewTab();
       if (!newTabSearchEnabled()) {
@@ -2365,7 +2564,9 @@
           AboutNewTabModule.resetNewTabURL();
           await restoreExtensionNewTab(AboutNewTabModule);
         }
-        ziaNewTabUrl = null;
+        if (gen === newTabApplyGen) {
+          ziaNewTabUrl = null;
+        }
         return;
       }
 
@@ -2374,6 +2575,9 @@
         ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs").SearchService;
       await search.init();
       const engine = await search.getDefault();
+      if (gen !== newTabApplyGen) {
+        return;
+      }
       searchHomeUrl = (engine && searchEngineHomePage(engine)) || null;
       if (!searchHomeUrl) {
         console.warn("[Zia] Couldn't find the search engine's home page; keeping Zen's new tab page.");
@@ -2401,8 +2605,12 @@
       return;
     }
     try {
-      browser.loadURI(Services.io.newURI(searchHomeUrl), {
-        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      const uri = Services.io.newURI(searchHomeUrl);
+      if (!uri.schemeIs("http") && !uri.schemeIs("https")) {
+        return;
+      }
+      browser.loadURI(uri, {
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
         loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY,
       });
     } catch (err) {
@@ -2560,7 +2768,21 @@
   // own search box). For any new tab page, an extension's or Zen's as well as the search
   // engine's: left with the cursor, Zen floated the bar over the middle of the page,
   // the toolbar's address field left empty.
+  function isOpeningNewTab(tab) {
+    const spec = tab?.linkedBrowser?.currentURI?.spec || "";
+    if (!spec || spec === "about:blank" || spec === "about:newtab" || spec === "about:home") {
+      return true;
+    }
+    if (searchHomeUrl && spec === searchHomeUrl) {
+      return true;
+    }
+    return spec === currentNewTabUrl();
+  }
+
   function closeNewTabUrlbar(tab) {
+    if (!isOpeningNewTab(tab)) {
+      return;
+    }
     if (focusAddressBarOnNewTab()) {
       if (searchHomeUrl && newTabSearchEnabled()) {
         keepNewTabUrlbar(tab);
@@ -2661,6 +2883,7 @@
   const FOLDER_OVERSHOOT_PX = 2;
   const FOLDER_CLOSE_BOUNCE_PX = 1.5;
   const FOLDER_SELECTOR = "zen-folder, tab-group:not([split-view-group])";
+  const folderReducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
   // The spring moved by fractions of a pixel, and the box's 1px outline fades for a
   // frame between pixels, so its bottom edge flickered: the motion is held steps,
@@ -2901,6 +3124,13 @@
       }
       gBrowser.tabContainer.removeEventListener("TabSelect", onSelect);
       window.removeEventListener("TabGroupExpand", onOpen, true);
+      window.removeEventListener("TabGroupRemoved", onRemoved, true);
+      window.removeEventListener("unload", stop, true);
+    };
+    const onRemoved = (event) => {
+      if (event.target === container.parentElement || !container.isConnected) {
+        stop();
+      }
     };
     // (however it's opened: not every opening comes through here)
     const onOpen = (event) => {
@@ -2952,6 +3182,8 @@
     // here, and the tabs were left faded out in an open folder
     if (closing) {
       window.addEventListener("TabGroupExpand", onOpen, true);
+      window.addEventListener("TabGroupRemoved", onRemoved, true);
+      window.addEventListener("unload", stop, { once: true });
     }
     growing.finished.then(() => {
       if (!closing || !container.parentElement?.hasAttribute("collapsed")) {
@@ -2973,7 +3205,7 @@
         growing.cancel();
       });
       gBrowser.tabContainer.addEventListener("TabSelect", onSelect);
-    }, () => {});
+    }, stop);
     return margin;
   }
 
@@ -3223,6 +3455,9 @@
       return;
     }
     const patched = function (keyframes, options) {
+      if (folderReducedMotion.matches) {
+        return animate.call(this, keyframes, options);
+      }
       try {
         keyframes = fadeBackIn(this, keyframes);
         keyframes = settleTuckedPins(this, keyframes);
@@ -3421,17 +3656,25 @@
           !item.querySelector?.('.tabbrowser-tab:is([selected], [folder-active="true"])')
       );
     const swing = (folder, opening) => {
-      const items = passing(folder).map((item) => {
-        const style = item.style;
-        const saved = [style.height, style.minHeight];
-        style.height = "";
-        style.minHeight = "";
-        const height = item.getBoundingClientRect().height;
-        [style.height, style.minHeight] = saved;
-        return { item, height };
-      });
+      const gen = (folder.ziaSwingGen || 0) + 1;
+      folder.ziaSwingGen = gen;
+      const list = passing(folder);
+      const saved = list.map((item) => [item, item.style.height, item.style.minHeight]);
+      // Batch clears, reads, then restores to avoid O(K) forced layouts
+      for (const [item] of saved) {
+        item.style.height = "";
+        item.style.minHeight = "";
+      }
+      const items = saved.map(([item]) => ({ item, height: item.getBoundingClientRect().height }));
+      for (const [item, h, mh] of saved) {
+        item.style.height = h;
+        item.style.minHeight = mh;
+      }
       const moving = [];
       requestAnimationFrame(() => {
+        if (folder.ziaSwingGen !== gen) {
+          return;
+        }
         for (const { item, height } of items) {
           if (!height) {
             continue;
@@ -3444,7 +3687,7 @@
           }
           const open = { height: `${height}px`, minHeight: `${height}px`, opacity: 1 };
           const shut = { height: "0px", minHeight: "0px", opacity: 0 };
-          moving.push(item.animate(opening ? [shut, open] : [open, shut], { duration: IN_CLOSED_MS, easing: "ease-in-out", fill: opening ? "none" : "forwards" }));
+          moving.push(item.animate(opening ? [shut, open] : [open, shut], { duration: folderReducedMotion.matches ? 0 : IN_CLOSED_MS, easing: "ease-in-out", fill: opening ? "none" : "forwards" }));
         }
       });
       return moving;
@@ -3613,7 +3856,7 @@
   // folders were still squashed, so pushed too little and the separator went with
   // them. Once Zen is done they're pushed their whole height, the separator staying.
   function keepSeparatorWhenPinsTuck() {
-    const fix = (pins) => {
+    const fix = (pins, tries = 0) => {
       if (!pins?.isConnected || !pins.collapsed || pins.hasAttribute("has-active")) {
         return;
       }
@@ -3623,8 +3866,8 @@
       if (!start || !box || box.hasAttribute("hidden")) {
         return;
       }
-      if (start.getAnimations().some((a) => a.playState === "running")) {
-        requestAnimationFrame(() => fix(pins));
+      if (tries < 60 && start.getAnimations().some((a) => a.playState === "running")) {
+        requestAnimationFrame(() => fix(pins, tries + 1));
         return;
       }
       const items = pins.allItems || [];
@@ -3660,7 +3903,7 @@
           requestAnimationFrame(() => fix(pins));
         }
       }
-    }).observe(document.documentElement, {
+    }).observe(gBrowser.tabContainer, {
       subtree: true,
       attributes: true,
       attributeOldValue: true,
@@ -3711,7 +3954,7 @@
           update(record.target);
         }
       }
-    }).observe(document.documentElement, {
+    }).observe(gBrowser.tabContainer, {
       subtree: true,
       attributes: true,
       attributeFilter: ["collapsedpinnedtabs"],
@@ -3961,7 +4204,18 @@
     apply();
   }
 
+  const CACHE_MAX = 150;
+  function lruSet(map, key, value, max = CACHE_MAX) {
+    if (map.has(key)) {
+      map.delete(key);
+    }
+    map.set(key, value);
+    while (map.size > max) {
+      map.delete(map.keys().next().value);
+    }
+  }
   const mediaColorCache = new Map();
+  const inFlightPixels = new Map();
 
   function artUrlOf(card) {
     const artwork = card.querySelector(".zen-media-focus-button[zia-art]")?.getAttribute("zia-art");
@@ -3991,13 +4245,32 @@
     return [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(avg + (v - avg) * k))));
   }
 
-  // the image's pixels at size by size, or null
+  // the image's pixels at size by size, or null (scheme-checked, timed out, deduplicated)
   function readPixels(url, size) {
-    return new Promise((resolve) => {
-      if (!url) {
-        resolve(null);
-        return;
-      }
+    if (!url || !/^(?:https?:|data:image\/)/i.test(url)) {
+      return Promise.resolve(null);
+    }
+    // Skip unpartitioned chrome-process remote image fetches for private windows
+    if (/^https?:/i.test(url) && window.PrivateBrowsingUtils?.isWindowPrivate?.(window)) {
+      return Promise.resolve(null);
+    }
+    const key = `${size}|${url}`;
+    const existing = inFlightPixels.get(key);
+    if (existing) {
+      return existing;
+    }
+    const promise = new Promise((resolve) => {
+      let settled = false;
+      const done = (result) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        inFlightPixels.delete(key);
+        resolve(result);
+      };
+      const timer = setTimeout(() => done(null), 8000);
       const img = new Image();
       img.onload = () => {
         try {
@@ -4006,14 +4279,16 @@
           canvas.height = size;
           const ctx = canvas.getContext("2d", { willReadFrequently: true });
           ctx.drawImage(img, 0, 0, size, size);
-          resolve(ctx.getImageData(0, 0, size, size).data);
+          done(ctx.getImageData(0, 0, size, size).data);
         } catch (err) {
-          resolve(null);
+          done(null);
         }
       };
-      img.onerror = () => resolve(null);
+      img.onerror = () => done(null);
       img.src = url;
     });
+    inFlightPixels.set(key, promise);
+    return promise;
   }
 
   async function readArtColors(url) {
@@ -4046,10 +4321,18 @@
   }
 
   async function cachedArtColors(url) {
-    if (!mediaColorCache.has(url)) {
-      mediaColorCache.set(url, await readArtColors(url));
+    if (mediaColorCache.has(url)) {
+      const hit = mediaColorCache.get(url);
+      mediaColorCache.delete(url);
+      mediaColorCache.set(url, hit);
+      return hit;
     }
-    return mediaColorCache.get(url);
+    const colors = await readArtColors(url);
+    // Don't permanently cache transient failures (null)
+    if (colors) {
+      lruSet(mediaColorCache, url, colors);
+    }
+    return colors;
   }
 
   // up to three of the favicon's strongest hues, for the selected tab's glow;
@@ -4111,7 +4394,9 @@
     let palette = faviconPaletteCache.get(url);
     if (palette === undefined) {
       palette = await readFaviconPalette(url);
-      faviconPaletteCache.set(url, palette);
+      if (url) {
+        lruSet(faviconPaletteCache, url, palette);
+      }
     }
     return (tab.getAttribute("image") || "") === url ? palette : undefined;
   }
@@ -4277,7 +4562,7 @@
       resting
     );
     images = { waveData: wave, dotsData: dots, stillData: image("", resting) };
-    soundBarCache.set(key, images);
+    lruSet(soundBarCache, key, images, 80);
     return images;
   }
 
@@ -4313,10 +4598,7 @@
     }).observe(element, { attributes: true, attributeFilter: ["class", "muted"] });
   }
 
-  const soundBarCards = new Set();
-
   function paintSoundBars(card, colors) {
-    soundBarCards.add(card);
     card.__ziaColors = colors;
     applyCardSoundBars(card);
     watchCardSoundState(card);
@@ -4341,7 +4623,9 @@
     const palette = faviconPaletteCache.get(url);
     if (palette === undefined) {
       readFaviconPalette(url).then((result) => {
-        faviconPaletteCache.set(url, result);
+        if (url) {
+          lruSet(faviconPaletteCache, url, result);
+        }
         if (result) {
           paintTabSoundBars(tab);
         }
@@ -4412,12 +4696,17 @@
     tab.style.setProperty("--zia-sound-muted", fresh.dots);
   }
 
+  const tabMetaListeners = new WeakMap();
+
   function ensureTabSound(tab) {
     // (a new track's artwork recolours the bars, with the artwork setting)
     const controller = tab.linkedBrowser?.browsingContext?.mediaController;
-    if (controller && tab.__ziaMetaWatched !== controller) {
-      tab.__ziaMetaWatched = controller;
-      controller.addEventListener?.("metadatachange", () => paintTabSoundBars(tab));
+    if (controller && tabMetaListeners.get(tab)?.controller !== controller) {
+      const prev = tabMetaListeners.get(tab);
+      prev?.controller?.removeEventListener?.("metadatachange", prev.fn);
+      const fn = () => paintTabSoundBars(tab);
+      controller.addEventListener?.("metadatachange", fn);
+      tabMetaListeners.set(tab, { controller, fn });
     }
     if (tab.querySelector(".zia-tab-sound")) {
       return;
@@ -4451,11 +4740,7 @@
   // every playing tab and player redrawn
   function redrawSoundBars() {
     repaintSoundTabs();
-    for (const card of soundBarCards) {
-      if (!card.isConnected) {
-        soundBarCards.delete(card);
-        continue;
-      }
+    for (const card of document.querySelectorAll("#zen-media-controls-toolbar .zen-media-card")) {
       try {
         applyCardSoundBars(card);
       } catch (err) {
@@ -4465,6 +4750,13 @@
   }
 
   function watchTabSoundBars() {
+    gBrowser.tabContainer.addEventListener("TabClose", (event) => {
+      const prev = tabMetaListeners.get(event.target);
+      if (prev) {
+        prev.controller?.removeEventListener?.("metadatachange", prev.fn);
+        tabMetaListeners.delete(event.target);
+      }
+    });
     watchPrefs(SOUND_BARS_ALWAYS_PREF, redrawSoundBars);
     gBrowser.tabContainer.addEventListener("TabAttrModified", (event) => {
       const changed = event.detail?.changed || [];
@@ -4572,7 +4864,7 @@
     let tint = faviconTints.get(icon);
     if (!tint) {
       tint = tintFromColors(await cachedArtColors(icon));
-      faviconTints.set(icon, tint);
+      lruSet(faviconTints, icon, tint);
     }
     if (button.getAttribute("zia-favicon") === icon) {
       button.style.setProperty("--zia-favicon-tint", tint);
@@ -4646,7 +4938,7 @@
   }
 
   const isStandInArtwork = (src) =>
-    !src || /^(jar|chrome|resource|moz-src):/i.test(src) || /defaultFavicon|globe/i.test(src);
+    !src || !/^(?:https?:|data:image\/)/i.test(src) || /defaultFavicon|globe/i.test(src);
 
   function bestArtwork(artwork) {
     if (!Array.isArray(artwork)) {
@@ -4727,6 +5019,7 @@
   // Kick streams have no artwork: the channel's picture instead, asked of Kick
   // once per channel (actors/ZiaChild.sys.mjs)
   const kickAvatars = new Map();
+  const KICK_MEDIA_RESERVED = new Set(["categories", "browse", "following", "search", "dashboard", "settings", "category", "video", "videos", "clips"]);
 
   function kickSlug(browser) {
     try {
@@ -4734,8 +5027,8 @@
       if (!/^(www\.)?kick\.com$/.test(uri?.host || "")) {
         return "";
       }
-      const slug = uri.filePath.split("/")[1] || "";
-      return /^[\w-]+$/.test(slug) ? slug.toLowerCase() : "";
+      const slug = (uri.filePath.split("/")[1] || "").toLowerCase();
+      return /^[\w-]+$/.test(slug) && !KICK_MEDIA_RESERVED.has(slug) ? slug : "";
     } catch (err) {
       return "";
     }
@@ -4749,7 +5042,7 @@
     if (kickAvatars.has(slug)) {
       return kickAvatars.get(slug) || "";
     }
-    kickAvatars.set(slug, null);
+    lruSet(kickAvatars, slug, null);
     const actor = ziaActor(card.browser);
     if (!actor) {
       kickAvatars.delete(slug);
@@ -4759,7 +5052,7 @@
       actor
         .sendQuery("Zia:KickAvatar", { slug })
         .then((pic) => {
-          kickAvatars.set(slug, pic || "");
+          lruSet(kickAvatars, slug, pic || "");
           if (pic && kickSlug(card.browser) === slug) {
             card.updateIcon();
           }
@@ -4814,11 +5107,11 @@
     if (!actor) {
       return "";
     }
-    youTubeAvatars.set(video, { asking: true, tries });
+    lruSet(youTubeAvatars, video, { asking: true, tries });
     actor
       .sendQuery("Zia:YouTubeAvatar", {})
       .then((pic) => {
-        youTubeAvatars.set(video, { pic: pic || "", tries });
+        lruSet(youTubeAvatars, video, { pic: pic || "", tries });
         if (youTubeVideo(card.browser) !== video) {
           return;
         }
@@ -4832,7 +5125,7 @@
           }, 1500);
         }
       })
-      .catch(() => youTubeAvatars.set(video, { tries }));
+      .catch(() => lruSet(youTubeAvatars, video, { tries }));
     return "";
   }
 
@@ -4855,13 +5148,7 @@
     // a Kick channel's page is live; its player reports a few seconds at a time,
     // which looped the progress line every three seconds
     if (/^(www\.)?kick\.com$/.test(host)) {
-      let path = "";
-      try {
-        path = browser.currentURI.filePath;
-      } catch (err) {
-        path = "";
-      }
-      element.toggleAttribute("zia-live", /^\/[\w-]+\/?$/.test(path));
+      element.toggleAttribute("zia-live", !!kickSlug(browser));
       return;
     }
     if (!/(^|\.)youtube\.com$/.test(host)) {
@@ -5278,7 +5565,10 @@
     }
   }
 
+  let dragPictureGen = 0;
+
   async function makeDragPicture(tab) {
+    const gen = ++dragPictureGen;
     const width = DRAG_PICTURE_W;
     const height = DRAG_PICTURE_H;
     const canvas = splitDrop.thumb || document.createElementNS(XHTML_NS, "canvas");
@@ -5320,16 +5610,29 @@
         cover * ratio,
         "rgb(31, 31, 31)"
       );
+      if (gen !== dragPictureGen) {
+        bitmap?.close?.();
+        ctx.restore();
+        return canvas;
+      }
       if (!bitmap) {
         throw new Error("no snapshot");
       }
       ctx.drawImage(bitmap, 0, 0, width, height);
       bitmap.close?.();
     } catch (err) {
+      if (gen !== dragPictureGen) {
+        ctx.restore();
+        return canvas;
+      }
       console.warn("[Zia] Drag picture: couldn't draw the page, showing its icon instead.", err);
       const icon = new Image();
       icon.src = tab.getAttribute("image") || "";
       await icon.decode().catch(() => {});
+      if (gen !== dragPictureGen) {
+        ctx.restore();
+        return canvas;
+      }
       if (icon.naturalWidth) {
         ctx.drawImage(icon, width / 2 - 12, height / 2 - 12, 24, 24);
       }
@@ -5426,7 +5729,7 @@
         zone.style.setProperty("--zia-zone-ty", "0px");
         continue;
       }
-      const box = overlay.getBoundingClientRect();
+      const box = splitDrop.pageBox || overlay.getBoundingClientRect();
       const w = Math.min(ZONE_ACTIVE_W, box.width * 0.45);
       const h = Math.min(ZONE_ACTIVE_H, box.height * 0.86);
       const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -5446,7 +5749,7 @@
   }
 
   function sideAt(event) {
-    const box = gBrowser.tabbox.getBoundingClientRect();
+    const box = splitDrop.pageBox || gBrowser.tabbox.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
       return null;
     }
@@ -5545,9 +5848,11 @@
         splitDrop.pageBox ||= gBrowser.tabbox.getBoundingClientRect();
         const overPage = pointIn(splitDrop.pageBox, event) && !isOverCollapsedSidebar(event);
         if (open) {
-          if (overPage) {
-            gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
+          if (!overPage) {
+            hideSplitDrop(event);
+            return;
           }
+          gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
           followDrag(event);
           return;
         }
@@ -5567,8 +5872,28 @@
       },
       true
     );
-    window.addEventListener("dragend", hideSplitDrop, true);
-    window.addEventListener("dragend", () => (splitDrop.pageBox = null), true);
+    window.addEventListener(
+      "dragend",
+      (event) => {
+        hideSplitDrop(event);
+        splitDrop.pageBox = null;
+      },
+      true
+    );
+    window.addEventListener("blur", () => {
+      hideSplitDrop();
+      splitDrop.pageBox = null;
+    });
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && splitDrop.overlay?.hasAttribute("open")) {
+          hideSplitDrop();
+          splitDrop.pageBox = null;
+        }
+      },
+      true
+    );
     window.addEventListener("drop", () => (splitDrop.pageBox = null), true);
 
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
@@ -5935,9 +6260,32 @@
     bar.toggleAttribute("light", wantsDarkInk(reading.rgb));
   }
 
-  function colorPaneSoon(container, delay = 60) {
-    if (!container || paneColorTimers.get(container)) {
+  function cleanupPane(container) {
+    if (!container) {
       return;
+    }
+    const load = paneLoads.get(container);
+    if (load?.timer) {
+      clearInterval(load.timer);
+    }
+    paneLoads.delete(container);
+    const colorTimer = paneColorTimers.get(container);
+    if (colorTimer) {
+      clearTimeout(colorTimer);
+    }
+    paneColorTimers.delete(container);
+  }
+
+  function colorPaneSoon(container, delay = 60) {
+    if (!container) {
+      return;
+    }
+    const prev = paneColorTimers.get(container);
+    if (prev && delay > 0) {
+      return;
+    }
+    if (prev) {
+      clearTimeout(prev);
     }
     paneColorTimers.set(
       container,
@@ -5962,6 +6310,9 @@
     }
   }
 
+  let paneResizeObserver = null;
+  const observedPanes = new WeakSet();
+
   function refreshPanes() {
     paneFrame = null;
     const containers = paneBarsOn() ? splitContainers() : [];
@@ -5970,6 +6321,11 @@
     for (const bar of gBrowser.tabpanels.querySelectorAll(".zia-pane-bar")) {
       const container = bar.closest(".browserSidebarContainer");
       if (!containers.includes(container)) {
+        cleanupPane(container);
+        if (container && paneResizeObserver) {
+          paneResizeObserver.unobserve(container);
+          observedPanes.delete(container);
+        }
         bar.remove();
       }
     }
@@ -5978,20 +6334,16 @@
       return;
     }
 
-    let leftmost = null;
     for (const container of containers) {
       if (!container.querySelector(".zia-pane-bar")) {
         createPaneBar(container);
         colorPaneSoon(container, 0);
       }
-      const rect = container.getBoundingClientRect();
-      if (!leftmost || rect.left < leftmost.rect.left - 1 || (Math.abs(rect.left - leftmost.rect.left) <= 1 && rect.top < leftmost.rect.top)) {
-        leftmost = { container, rect };
+      if (paneResizeObserver && !observedPanes.has(container)) {
+        observedPanes.add(container);
+        paneResizeObserver.observe(container);
       }
       updatePaneBar(container);
-    }
-    for (const container of containers) {
-      container.querySelector(".zia-pane-bar")?.toggleAttribute("first", container === leftmost?.container);
     }
     placeWindowButtons(containers);
     placeOpenedAddressBar(containers);
@@ -6054,24 +6406,31 @@
   // and they're drawn over it.
   function placeWindowButtons(containers) {
     let corner = null;
+    const bottomBar = urlbarAtBottom();
+    const bars = [];
     for (const container of containers) {
       const bar = container.querySelector(".zia-pane-bar");
-      bar?.removeAttribute("window-buttons");
       const rect = bar?.getBoundingClientRect();
-      if (rect && (!corner || rect.top < corner.rect.top - 1 || (Math.abs(rect.top - corner.rect.top) <= 1 && rect.right > corner.rect.right))) {
-        corner = { bar, rect };
+      const boxRect = bottomBar ? container.getBoundingClientRect() : rect;
+      if (bar) {
+        bars.push(bar);
+      }
+      if (rect && boxRect && (!corner || boxRect.top < corner.top - 1 || (Math.abs(boxRect.top - corner.top) <= 1 && boxRect.right > corner.right))) {
+        corner = { bar, rect, top: boxRect.top, right: boxRect.right };
       }
     }
     const box = document.querySelector(
       ":is(#nav-bar, #zen-appcontent-navbar-container) > .titlebar-buttonbox-container"
     );
     const width = box?.getBoundingClientRect().width || 0;
+    for (const bar of bars) {
+      bar.toggleAttribute("window-buttons", !!corner && !!width && bar === corner.bar && !bottomBar);
+    }
     if (!corner || !width) {
       return;
     }
-    corner.bar.setAttribute("window-buttons", "true");
-    root.style.setProperty("--zia-split-buttons-top", `${Math.round(corner.rect.top)}px`);
-    root.style.setProperty("--zia-split-buttons-right", `${Math.round(window.innerWidth - corner.rect.right)}px`);
+    root.style.setProperty("--zia-split-buttons-top", `${Math.round(corner.top)}px`);
+    root.style.setProperty("--zia-split-buttons-right", `${Math.round(window.innerWidth - corner.right)}px`);
     root.style.setProperty("--zia-split-buttons-width", `${Math.ceil(width)}px`);
   }
 
@@ -6086,12 +6445,19 @@
     if (!panels) {
       return;
     }
-    new MutationObserver(schedulePanes).observe(panels, {
+    if (typeof ResizeObserver === "function") {
+      paneResizeObserver = new ResizeObserver(schedulePanes);
+    }
+    const mo = new MutationObserver(schedulePanes);
+    mo.observe(panels, {
       attributes: true,
       subtree: true,
       attributeFilter: ["zen-split-view", "zen-split"],
     });
     gBrowser.tabContainer.addEventListener("TabSelect", schedulePanes);
+    gBrowser.tabContainer.addEventListener("TabClose", (event) => {
+      cleanupPane(paneOfBrowser(event.target?.linkedBrowser));
+    });
     window.addEventListener("beforecustomization", restorePaneExtensions);
     window.addEventListener("aftercustomization", schedulePanes);
     gBrowser.tabContainer.addEventListener("TabAttrModified", (event) => {
@@ -6101,6 +6467,13 @@
       }
     });
     window.addEventListener("resize", schedulePanes);
+    window.addEventListener("unload", () => {
+      mo.disconnect();
+      paneResizeObserver?.disconnect();
+      for (const bar of panels.querySelectorAll(".zia-pane-bar")) {
+        cleanupPane(bar.closest(".browserSidebarContainer"));
+      }
+    }, { once: true });
     watchPrefs([PANE_BARS_PREF], schedulePanes);
 
     const { STATE_START, STATE_STOP, STATE_IS_WINDOW } = Ci.nsIWebProgressListener;
@@ -6130,7 +6503,11 @@
         if (stateFlags & STATE_STOP && stateFlags & STATE_IS_WINDOW) {
           finishPaneLoad(container);
           colorPaneSoon(container, 50);
-          colorPaneSoon(container, 800);
+          setTimeout(() => {
+            if (container.isConnected) {
+              colorPaneBar(container);
+            }
+          }, 800);
         }
       },
     });
@@ -6264,9 +6641,23 @@
   const UNDO_WINDOW_MS = 10000;
   const undoState = { closedAt: 0, closed: [] };
 
-  // The page a tab shows, read from its saved state so it works for tabs that
-  // haven't loaded yet.
+  // The page a tab shows, read cheaply before touching SessionStore JSON.
   function savedUrlOf(tab) {
+    const spec = tab.linkedBrowser?.currentURI?.spec || "";
+    if (!tab.hasAttribute("pending") && spec && spec !== "about:blank") {
+      return spec;
+    }
+    try {
+      const lazy = window.SessionStore?.getLazyTabValue?.(tab, "url");
+      if (lazy) {
+        return lazy;
+      }
+    } catch (err) {
+      noteError("essentials and undo: savedUrlOf lazy", err);
+    }
+    if (spec && spec !== "about:blank") {
+      return spec;
+    }
     try {
       const state = JSON.parse(window.SessionStore.getTabState(tab));
       const entry = state.entries?.[(state.index || state.entries.length) - 1];
@@ -6276,7 +6667,7 @@
     } catch (err) {
       noteError("essentials and undo: savedUrlOf", err);
     }
-    return tab.linkedBrowser?.currentURI?.spec || "";
+    return spec;
   }
 
   // Where a closing tab lived, so undo can put it back in its folder or split.
@@ -6438,7 +6829,13 @@
           return;
         }
         const target = event.composedTarget || event.target;
-        if (target?.localName === "input" || target?.localName === "textarea" || target?.isContentEditable) {
+        if (
+          target?.localName === "input" ||
+          target?.localName === "textarea" ||
+          target?.localName === "browser" ||
+          document.activeElement?.localName === "browser" ||
+          target?.isContentEditable
+        ) {
           return;
         }
         event.preventDefault();
@@ -6485,10 +6882,18 @@
   // every path, so try those too. Found ones are remembered, since typing asks
   // repeatedly.
   const iconPageCache = new Map();
+  const ICON_CACHE_MAX = 200;
+  const ICON_MISS_TTL_MS = 60000;
 
   async function iconPageFor(spec) {
     if (iconPageCache.has(spec)) {
-      return iconPageCache.get(spec);
+      const entry = iconPageCache.get(spec);
+      if (entry.found || Date.now() - entry.at < ICON_MISS_TTL_MS) {
+        iconPageCache.delete(spec);
+        iconPageCache.set(spec, entry);
+        return entry.found;
+      }
+      iconPageCache.delete(spec);
     }
     let url;
     try {
@@ -6503,15 +6908,23 @@
       candidates.push(`${url.protocol}//${h}${url.pathname}${url.search}`, `${url.protocol}//${h}/`);
     }
     const found = await knownIconPage([...new Set(candidates)]);
-    // Only found ones are kept: a site visited later gets its icon.
-    if (found) {
-      iconPageCache.set(spec, found);
+    iconPageCache.set(spec, { found: found || null, at: Date.now() });
+    while (iconPageCache.size > ICON_CACHE_MAX) {
+      iconPageCache.delete(iconPageCache.keys().next().value);
     }
     return found;
   }
 
   function showTypedIcon(urlbar, spec) {
-    const value = spec ? `url("page-icon:${spec}")` : "";
+    let safeSpec = "";
+    if (spec) {
+      try {
+        safeSpec = new URL(spec).href.replace(/["\\\r\n]/g, "");
+      } catch (err) {
+        safeSpec = "";
+      }
+    }
+    const value = safeSpec ? `url("page-icon:${safeSpec}")` : "";
     if (urlbar.style.getPropertyValue("--zia-typed-icon") === value) {
       return;
     }
@@ -6532,8 +6945,9 @@
       return;
     }
     const spec = `https://${host}${match[2] || "/"}`;
-    if (iconPageCache.has(spec)) {
-      showTypedIcon(urlbar, iconPageCache.get(spec));
+    const cached = iconPageCache.get(spec);
+    if (cached && (cached.found || Date.now() - cached.at < ICON_MISS_TTL_MS)) {
+      showTypedIcon(urlbar, cached.found);
       return;
     }
     iconPageFor(spec).then((found) => {
@@ -6585,11 +6999,18 @@
           action.closest(".urlbarView-row")?.getAttribute("type") === "switchtab") {
         continue;
       }
+      const l10nId = action.getAttribute("data-l10n-id");
       const text = action.textContent || "";
       if (!text || text === name) {
         continue;
       }
-      if (!text.includes(name) && !action.hasAttribute("data-l10n-id")) {
+      // Only shorten default-engine search labels; never overwrite "Visit", secondary engines, or "Sponsored"
+      const isDefaultSearch =
+        l10nId === "urlbar-result-action-search-w-engine" && text.includes(name);
+      if (!isDefaultSearch && !text.includes(name)) {
+        continue;
+      }
+      if (l10nId && l10nId !== "urlbar-result-action-search-w-engine") {
         continue;
       }
       action.removeAttribute("data-l10n-id");
@@ -6603,6 +7024,8 @@
   let popIconStart = null;
   let popTextGap = null;
   let popLayout = null;
+  let alignRaf = 0;
+  let fitRaf = 0;
 
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -6667,7 +7090,13 @@
       moved = true;
     }
     if (moved && passesLeft > 0) {
-      requestAnimationFrame(() => alignTypedTextWithRows(results, passesLeft - 1));
+      if (alignRaf) {
+        cancelAnimationFrame(alignRaf);
+      }
+      alignRaf = requestAnimationFrame(() => {
+        alignRaf = 0;
+        alignTypedTextWithRows(results, passesLeft - 1);
+      });
     }
   }
 
@@ -6701,7 +7130,9 @@
       return;
     }
     popBottomTrim ??= parseFloat(getComputedStyle(urlbar).getPropertyValue("--zia-pop-bottom-trim")) || 0;
-    const scroller = [view, ...view.querySelectorAll("*")].find((el) => el.scrollHeight > el.clientHeight + 1);
+    const scroller = [view, view.querySelector(".urlbarView-body-inner"), view.querySelector(".urlbarView-results")]
+      .filter(Boolean)
+      .find((el) => el.scrollHeight > el.clientHeight + 1);
     if (scroller) {
       root.setAttribute("zia-pop-scrolls", "true");
       // A list that scrolls is cut off at the pop-up's edge, and how far down
@@ -6727,7 +7158,13 @@
         popBottomTrim = want;
         urlbar.style.setProperty("--zia-pop-bottom-trim", `${want}px`);
         if (passesLeft > 0) {
-          requestAnimationFrame(() => fitPopoverBottom(passesLeft - 1));
+          if (fitRaf) {
+            cancelAnimationFrame(fitRaf);
+          }
+          fitRaf = requestAnimationFrame(() => {
+            fitRaf = 0;
+            fitPopoverBottom(passesLeft - 1);
+          });
         }
       }
       return;
@@ -6737,7 +7174,13 @@
     if (Math.abs(error) > 0.3 && passesLeft > 0) {
       popBottomTrim += error * POP_STEP;
       urlbar.style.setProperty("--zia-pop-bottom-trim", `${popBottomTrim}px`);
-      requestAnimationFrame(() => fitPopoverBottom(passesLeft - 1));
+      if (fitRaf) {
+        cancelAnimationFrame(fitRaf);
+      }
+      fitRaf = requestAnimationFrame(() => {
+        fitRaf = 0;
+        fitPopoverBottom(passesLeft - 1);
+      });
       return;
     }
     // Still short of the last row once done, as on Windows (something there holds the
@@ -6762,18 +7205,30 @@
 
     const results = document.getElementById("urlbar-results");
     if (results) {
-      new MutationObserver(() => {
+      let mutRaf = 0;
+      let mutating = false;
+      const runUpdate = () => {
+        mutRaf = 0;
         if (urlbar.hasAttribute("zia-classic")) {
           return;
         }
-        shortenEngineActions(results);
+        mutating = true;
+        try {
+          shortenEngineActions(results);
+        } finally {
+          mutating = false;
+        }
         fillRowIcons(results);
         alignTypedTextWithRows(results);
         fitPopoverBottom();
-        requestAnimationFrame(() => {
-          alignTypedTextWithRows(results);
-          fitPopoverBottom();
-        });
+      };
+      new MutationObserver(() => {
+        if (mutating || urlbar.hasAttribute("zia-classic")) {
+          return;
+        }
+        if (!mutRaf) {
+          mutRaf = requestAnimationFrame(runUpdate);
+        }
       }).observe(results, { childList: true, subtree: true, characterData: true });
 
       new MutationObserver(() => fitPopoverBottom()).observe(urlbar, {
@@ -6820,8 +7275,8 @@
     set("browser.urlbar.suggest.calculator", true);
     set("browser.urlbar.unitConversion.enabled", true);
     set("browser.urlbar.untrimOnUserInteraction.featureGate", false);
+    set("browser.urlbar.untrimOnUserInteraction", false);
     try {
-      Services.prefs.setBoolPref("browser.urlbar.untrimOnUserInteraction", false);
       // (trimHttps was written as your own choice at every start, which outranked the default
       // above, "Full address" included, and any choice of yours: put back once, it's left to
       // the default from then on, #519)
@@ -6832,7 +7287,7 @@
     } catch (err) {
       noteError("zen defaults: set", err);
     }
-    set("zia.install-count", true);
+    set("zia.install-count", false);
     for (const feature of FEATURES) {
       set(`zia.features.${feature}`, true);
     }
@@ -6897,6 +7352,12 @@
     set("zia.folders.zia-look", true);
     set("zia.split.pane-bars", true);
     set("zia.glass", false);
+    set("zia.cards.blur", true);
+    set("zia.essentials.zia-width", true);
+    set("zia.folders.bounce", true);
+    set("zia.compact.sidebar-blur", true);
+    set("zia.urlbar.pop-up-blur", true);
+    set("zia.sidebar-panels.style", true);
     // 2.95.11's "Zen's own address bar" is now "Zia's address bar", the other
     // way round, as the other options are: anyone who'd turned Zen's on
     // keeps it
@@ -7006,7 +7467,15 @@
   // on the repo's GitHub Pages (YouTube and Twitch only play embeds on a real
   // web address). The videos live in the page's address, so it survives
   // restarts.
-  const MULTIVIEW_URL = "https://z1n-k.github.io/zia/multiview/";
+  const MULTIVIEW_DEFAULT_URL = "https://z1n-k.github.io/zia/multiview/";
+  const multiviewBaseUrl = () => {
+    try {
+      const override = Services.prefs.getStringPref("zia.multiview.url", "").trim();
+      return override && /^https:\/\//i.test(override) ? override : MULTIVIEW_DEFAULT_URL;
+    } catch (err) {
+      return MULTIVIEW_DEFAULT_URL;
+    }
+  };
   const MULTIVIEW_PREF = "zia.multiview";
   const MULTIVIEW_COLOR_PREF = "zia.multiview.icon-color";
   const MULTIVIEW_MAX = 4;
@@ -7015,7 +7484,7 @@
     "directory", "videos", "settings", "search", "p", "downloads", "jobs", "turbo",
     "subscriptions", "inventory", "wallet", "drops", "friends", "messages", "login", "signup",
   ]);
-  const KICK_RESERVED = new Set(["categories", "browse", "following", "search", "dashboard", "settings", "category"]);
+  const KICK_RESERVED = new Set(["categories", "browse", "following", "search", "dashboard", "settings", "category", "video", "videos", "clips"]);
 
   // A video (the page it's on, its own file, where it's up to) as a Multiview
   // entry: [kind, id, seconds or 0].
@@ -7036,7 +7505,7 @@
       return id && /^[\w-]{6,}$/.test(id) ? ["yt", id, at] : null;
     }
     if (host === "youtu.be") {
-      return parts[0] ? ["yt", parts[0], at] : null;
+      return parts[0] && /^[\w-]{6,}$/.test(parts[0]) ? ["yt", parts[0], at] : null;
     }
     if (host === "clips.twitch.tv" && parts[0]) {
       return ["twc", parts[0] === "embed" ? url.searchParams.get("clip") : parts[0], 0];
@@ -7097,7 +7566,7 @@
   // cards show it by name rather than as a github.io address.
   function isMultiviewURI(uri) {
     try {
-      return !!uri?.spec?.startsWith(MULTIVIEW_URL);
+      return !!uri?.spec?.startsWith(multiviewBaseUrl());
     } catch (err) {
       return false;
     }
@@ -7116,7 +7585,14 @@
         const [body, title] = item.split(";");
         const [head, at] = body.split("@");
         const [kind, id] = head.split(":");
-        return kind && id ? [kind, decodeURIComponent(id), Number(at) || 0, title ? decodeURIComponent(title) : ""] : null;
+        if (!kind || !id) {
+          return null;
+        }
+        try {
+          return [kind, decodeURIComponent(id), Math.max(0, Number(at) || 0), title ? decodeURIComponent(title) : ""];
+        } catch (err) {
+          return null;
+        }
       })
       .filter(Boolean);
   }
@@ -7147,7 +7623,7 @@
       ([kind, id, at, title]) =>
         `${kind}:${encodeURIComponent(id)}${at ? `@${Math.floor(at)}` : ""}${title ? `;${encodeURIComponent(title)}` : ""}`
     );
-    return `${MULTIVIEW_URL}#${[`~${multiviewColor()}`, ...items].join(",")}`;
+    return `${multiviewBaseUrl()}#${[`~${multiviewColor()}`, ...items].join(",")}`;
   }
 
   // Only the address's # part changes, so the page updates without
@@ -7155,7 +7631,7 @@
   function setMultiviewSpec(tab, spec) {
     if (tab.linkedBrowser.currentURI.spec !== spec) {
       tab.linkedBrowser.fixupAndLoadURIString(spec, {
-        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
       });
     }
   }
@@ -7175,7 +7651,7 @@
   }
 
   function isMultiviewTab(tab) {
-    return tab?.linkedBrowser?.currentURI?.spec?.startsWith(MULTIVIEW_URL);
+    return tab?.linkedBrowser?.currentURI?.spec?.startsWith(multiviewBaseUrl());
   }
 
   // Adds a video, or with `replace` puts it in that video's place; the other
@@ -7184,7 +7660,7 @@
     const tab = findMultiviewTab();
     if (!tab) {
       gBrowser.selectedTab = gBrowser.addTrustedTab(multiviewSpec([entry]), {
-        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
       });
       return;
     }
@@ -7484,14 +7960,23 @@
       seen.add(download);
       update(seen);
     };
-    commons.getData(window).addView({
+    const data = commons.getData(window);
+    const view = {
       onDownloadAdded: keep,
       onDownloadChanged: keep,
       onDownloadRemoved(download) {
         seen.delete(download);
         update(seen);
       },
-    });
+    };
+    data.addView(view);
+    window.addEventListener("unload", () => {
+      try {
+        data.removeView(view);
+      } catch (err) {
+        noteError("downloads: remove view", err);
+      }
+    }, { once: true });
   }
 
   // With the downloads button hidden until there's a download (Firefox's
@@ -7587,7 +8072,8 @@
     const bloom = flightPart("zia-df-bloom", stage);
     const row = flightPart("zia-df-row", stage);
     const name = flightName(download);
-    const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
+    const rawExt = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
+    const ext = rawExt.split(/[?#]/)[0];
     const icon = document.createElementNS(XHTML_NS, "img");
     icon.className = "zia-df-icon";
     icon.src = `moz-icon://${ext || ".bin"}?size=16`;
@@ -7782,7 +8268,7 @@
     Downloads.getList(Downloads.ALL)
       .then((list) => {
         downloadFlightOn = true;
-        list.addView({
+        const flightView = {
           onDownloadAdded(download) {
             try {
               // (only one just started, here, and not those listed on startup)
@@ -7807,7 +8293,15 @@
               noteError("downloads: flight", err);
             }
           },
-        });
+        };
+        list.addView(flightView);
+        window.addEventListener("unload", () => {
+          try {
+            list.removeView(flightView);
+          } catch (err) {
+            noteError("downloads: remove flight view", err);
+          }
+        }, { once: true });
       })
       .catch((err) => noteError("downloads: flight list", err));
   }
@@ -8031,7 +8525,7 @@
     }
     iconIndex = (holder.ZiaTablerIcons || []).map((row) => {
       const [name, styles, words] = row.split("|");
-      return { name, outline: styles.includes("o"), filled: styles.includes("f"), words: words || "" };
+      return { name, parts: name.split("-"), outline: styles.includes("o"), filled: styles.includes("f"), words: words || "" };
     });
     return iconIndex;
   }
@@ -8052,7 +8546,7 @@
     }
     const scored = [];
     for (const icon of icons) {
-      const parts = icon.name.split("-");
+      const parts = icon.parts;
       let score = 0;
       for (const term of terms) {
         if (parts.includes(term)) {
@@ -8106,9 +8600,11 @@
   }
 
   function moveOffOldIcons() {
+    let found = false;
     for (const folder of document.querySelectorAll("zen-folder")) {
       const icon = tablerFor(folder.iconURL);
       if (icon) {
+        found = true;
         try {
           window.gZenFolders?.setFolderUserIcon(folder, icon);
           folder.dispatchEvent(new CustomEvent("TabGroupUpdate", { bubbles: true }));
@@ -8121,6 +8617,7 @@
       for (const space of window.gZenWorkspaces?.getWorkspaces?.() || []) {
         const icon = tablerFor(space.icon);
         if (icon) {
+          found = true;
           space.icon = icon;
           window.gZenWorkspaces.saveWorkspace(space);
         }
@@ -8128,22 +8625,39 @@
     } catch (err) {
       noteError("icon picker: move space icons", err);
     }
+    return found;
   }
 
   function watchOldIcons() {
     let queued = false;
+    let restored = false;
     const queue = () => {
       if (!queued) {
         queued = true;
         setTimeout(() => {
           queued = false;
-          setupIconPack().finally(moveOffOldIcons);
+          setupIconPack().finally(() => {
+            const found = moveOffOldIcons();
+            if (restored && !found) {
+              gBrowser.tabContainer.removeEventListener("TabGroupCreate", queue);
+              window.removeEventListener("ZenWorkspacesUIUpdate", queue);
+            }
+          });
         }, 500);
       }
     };
     gBrowser.tabContainer.addEventListener("TabGroupCreate", queue);
     window.addEventListener("ZenWorkspacesUIUpdate", queue);
-    window.SessionStore?.promiseAllWindowsRestored?.then(queue, queue);
+    window.SessionStore?.promiseAllWindowsRestored?.then(
+      () => {
+        restored = true;
+        queue();
+      },
+      () => {
+        restored = true;
+        queue();
+      }
+    );
     queue();
     // Icons asked for before the pack was ready are drawn again once it is,
     // including after the session's folders and spaces have come back.
@@ -8262,6 +8776,18 @@
     );
     moreWatcher.observe(more);
 
+    grid.addEventListener("command", (event) => {
+      const item = event.target?.closest?.(".zia-icon-item");
+      if (!item?.dataset.url) {
+        return;
+      }
+      // Zen's picker takes every click on an icon with its class as one
+      // of its own, and would pass on a broken address (it reads an
+      // "icon" attribute these don't have) after Zia's
+      event.stopPropagation();
+      choose(item.dataset.url);
+    });
+
     function addMore() {
       if (shown >= results.length) {
         return;
@@ -8273,14 +8799,8 @@
         const item = document.createXULElement("toolbarbutton");
         item.className = "toolbarbutton-1 zen-emojis-picker-svg zia-icon-item";
         item.setAttribute("tooltiptext", icon.name.replace(/-/g, " "));
+        item.dataset.url = url;
         item.style.listStyleImage = `url(${url})`;
-        // Zen's picker takes every click on an icon with its class as one
-        // of its own, and would pass on a broken address (it reads an
-        // "icon" attribute these don't have) after Zia's
-        item.addEventListener("command", (event) => {
-          event.stopPropagation();
-          choose(url);
-        });
         fragment.appendChild(item);
       }
       shown = Math.min(results.length, shown + BATCH);
@@ -8367,12 +8887,32 @@
       }
     }
 
-    box.addEventListener("input", render);
+    let renderTimer = 0;
+    const renderSoon = () => {
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => {
+        renderTimer = 0;
+        render();
+      }, 60);
+    };
+    box.addEventListener("input", renderSoon);
 
     search?.addEventListener("input", () => {
       if (showing) {
         box.value = search.value;
-        render();
+        renderSoon();
+      }
+    });
+
+    panel.addEventListener("popuphidden", () => {
+      clearTimeout(renderTimer);
+      renderTimer = 0;
+      const items = grid.querySelectorAll(".zia-icon-item");
+      for (let i = BATCH; i < items.length; i++) {
+        items[i].remove();
+      }
+      if (shown > BATCH) {
+        shown = BATCH;
       }
     });
 
@@ -8567,7 +9107,7 @@
     mail: "mail", inbox: "inbox", calendar: "calendar", schedule: "calendar",
     home: "home", house: "home", rent: "home", property: "building",
     car: "car", cars: "car", drive: "car", train: "train", transport: "bus",
-    photo: "photo", photos: "brand-cohost", picture: "photo", design: "palette",
+    photo: "photo", photos: "photo", picture: "photo", design: "palette",
     art: "palette", draw: "pencil", ai: "sparkles", chat: "message-circle",
     news: "news", weather: "cloud", forecast: "cloud",
     learn: "school", course: "school", study: "school",
@@ -8655,11 +9195,23 @@
 
   const DEFAULT_FOLDER_NAMES = /^(new folder|folder|untitled|new group)$/i;
 
+  const TITLE_ACRONYMS = new Set([
+    "ai", "api", "aws", "cli", "css", "db", "dns", "gcp", "git", "gpu", "hr",
+    "html", "http", "id", "io", "ip", "it", "js", "llm", "ml", "npm", "os",
+    "pdf", "pr", "qa", "sql", "ssh", "svg", "ts", "ui", "url", "ux", "vpn", "xml",
+  ]);
+
   function titleCase(text) {
     return text
       .split(/\s+/)
       .filter(Boolean)
-      .map((word) => (word.length > 3 ? word[0].toUpperCase() + word.slice(1) : word.toUpperCase()))
+      .map((word) => {
+        const lower = word.toLowerCase();
+        if (TITLE_ACRONYMS.has(lower)) {
+          return lower.toUpperCase();
+        }
+        return word[0].toUpperCase() + word.slice(1);
+      })
       .join(" ");
   }
 
@@ -8735,23 +9287,37 @@
 
   const EMBED_CACHE = "zia-icon-vectors-tabler.json";
   const EMBED_MODEL = "Xenova/all-MiniLM-L6-v2";
+  const ML_TIMEOUT_MS = 120000;
   let embedEngine = null;
+  let embedEnginePromise = null;
+  let buildVectorsPromise = null;
   let iconVectors = null;
 
   async function textEmbedder() {
     if (embedEngine) {
       return embedEngine;
     }
-    const { createEngine } = ChromeUtils.importESModule(
-      "chrome://global/content/ml/EngineProcess.sys.mjs"
-    );
-    embedEngine = await createEngine({
-      taskName: "feature-extraction",
-      featureId: "simple-text-embedder",
-      modelId: EMBED_MODEL,
-      dtype: "q8",
-    });
-    return embedEngine;
+    if (!embedEnginePromise) {
+      embedEnginePromise = (async () => {
+        try {
+          const { createEngine } = ChromeUtils.importESModule(
+            "chrome://global/content/ml/EngineProcess.sys.mjs"
+          );
+          embedEngine = await createEngine({
+            engineId: "zia-folder-embed",
+            taskName: "feature-extraction",
+            featureId: "simple-text-embedder",
+            modelId: EMBED_MODEL,
+            dtype: "q8",
+            timeoutMS: ML_TIMEOUT_MS,
+          });
+          return embedEngine;
+        } finally {
+          embedEnginePromise = null;
+        }
+      })();
+    }
+    return embedEnginePromise;
   }
 
   function readVectors(result, count) {
@@ -8784,10 +9350,16 @@
 
   async function embedTexts(texts) {
     const engine = await textEmbedder();
-    const result = await engine.run({
-      args: [texts],
-      options: { pooling: "mean", normalize: true },
-    });
+    let result;
+    try {
+      result = await engine.run({
+        args: [texts],
+        options: { pooling: "mean", normalize: true },
+      });
+    } catch (err) {
+      embedEngine = null;
+      throw err;
+    }
     const vectors = readVectors(result, texts.length);
     return vectors ? vectors.map(normalise) : null;
   }
@@ -8821,43 +9393,53 @@
   }
 
   async function buildIconVectors() {
-    const icons = suggestableIcons();
-    const names = icons.map((icon) => icon.name);
-    if (!names.length) {
-      return null;
+    if (buildVectorsPromise) {
+      return buildVectorsPromise;
     }
-    const all = [];
-    let dims = 0;
-    for (let i = 0; i < icons.length; i += 64) {
-      const batch = icons.slice(i, i + 64);
-      const vectors = await embedTexts(batch.map(iconPhrase));
-      if (!vectors) {
-        return null;
+    buildVectorsPromise = (async () => {
+      try {
+        const icons = suggestableIcons();
+        const names = icons.map((icon) => icon.name);
+        if (!names.length) {
+          return null;
+        }
+        const all = [];
+        let dims = 0;
+        for (let i = 0; i < icons.length; i += 64) {
+          const batch = icons.slice(i, i + 64);
+          const vectors = await embedTexts(batch.map(iconPhrase));
+          if (!vectors) {
+            return null;
+          }
+          dims = vectors[0].length;
+          all.push(...vectors);
+        }
+        const data = new Int8Array(all.length * dims);
+        all.forEach((vector, row) => {
+          vector.forEach((value, col) => {
+            data[row * dims + col] = Math.max(-127, Math.min(127, Math.round(value * 127)));
+          });
+        });
+        iconVectors = { names, dims, data };
+        try {
+          await IOUtils.writeUTF8(
+            cachePath(),
+            JSON.stringify({
+              model: EMBED_MODEL,
+              dims,
+              names,
+              data: base64(new Uint8Array(data.buffer)),
+            })
+          );
+        } catch (err) {
+          console.warn("[Zia] Couldn't save the icon vectors; they'll be built again next time.", err);
+        }
+        return iconVectors;
+      } finally {
+        buildVectorsPromise = null;
       }
-      dims = vectors[0].length;
-      all.push(...vectors);
-    }
-    const data = new Int8Array(all.length * dims);
-    all.forEach((vector, row) => {
-      vector.forEach((value, col) => {
-        data[row * dims + col] = Math.max(-127, Math.min(127, Math.round(value * 127)));
-      });
-    });
-    iconVectors = { names, dims, data };
-    try {
-      await IOUtils.writeUTF8(
-        cachePath(),
-        JSON.stringify({
-          model: EMBED_MODEL,
-          dims,
-          names,
-          data: base64(new Uint8Array(data.buffer)),
-        })
-      );
-    } catch (err) {
-      console.warn("[Zia] Couldn't save the icon vectors; they'll be built again next time.", err);
-    }
-    return iconVectors;
+    })();
+    return buildVectorsPromise;
   }
 
   // In chunks: all the bytes at once are too many arguments for one call
@@ -8919,28 +9501,41 @@
   }
 
   let nameEngine = null;
-  let nameEngineTried = false;
+  let nameEnginePromise = null;
+  let nameEngineRetryAfter = 0;
 
   async function namingEngine() {
-    if (nameEngineTried) {
+    if (nameEngine) {
       return nameEngine;
     }
-    nameEngineTried = true;
-    const { createEngine } = ChromeUtils.importESModule(
-      "chrome://global/content/ml/EngineProcess.sys.mjs"
-    );
-    for (const options of [
-      { taskName: "text2text-generation", featureId: "smart-tab-topic" },
-      { taskName: "text2text-generation" },
-    ]) {
-      try {
-        nameEngine = await createEngine(options);
-        return nameEngine;
-      } catch (err) {
-        console.warn("[Zia] Naming engine not available:", options, err.message);
-      }
+    if (Date.now() < nameEngineRetryAfter) {
+      return null;
     }
-    return null;
+    if (!nameEnginePromise) {
+      nameEnginePromise = (async () => {
+        try {
+          const { createEngine } = ChromeUtils.importESModule(
+            "chrome://global/content/ml/EngineProcess.sys.mjs"
+          );
+          for (const options of [
+            { engineId: "zia-folder-namer", taskName: "text2text-generation", featureId: "smart-tab-topic", timeoutMS: ML_TIMEOUT_MS },
+            { engineId: "zia-folder-namer", taskName: "text2text-generation", timeoutMS: ML_TIMEOUT_MS },
+          ]) {
+            try {
+              nameEngine = await createEngine(options);
+              return nameEngine;
+            } catch (err) {
+              console.warn("[Zia] Naming engine not available:", options, err.message);
+            }
+          }
+          nameEngineRetryAfter = Date.now() + 60000;
+          return null;
+        } finally {
+          nameEnginePromise = null;
+        }
+      })();
+    }
+    return nameEnginePromise;
   }
 
   function readGeneratedText(result) {
@@ -8984,7 +9579,13 @@
     }
     const titles = tabs.map((tab) => `- ${String(tab.label || "").slice(0, 80)}`).join("\n");
     const prompt = `Give a short two word label for this group of browser tabs:\n${titles}\nLabel:`;
-    const result = await engine.run({ args: [prompt], options: { max_new_tokens: 8 } });
+    let result;
+    try {
+      result = await engine.run({ args: [prompt], options: { max_new_tokens: 8 } });
+    } catch (err) {
+      nameEngine = null;
+      throw err;
+    }
     return tidyName(readGeneratedText(result), tabs);
   }
 
@@ -9033,7 +9634,10 @@
     }
     label?.removeAttribute?.("editing");
     folder.removeAttribute("editing");
-    folder.ownerDocument.activeElement?.blur?.();
+    const active = folder.ownerDocument.activeElement;
+    if (active && folder.contains(active)) {
+      active.blur?.();
+    }
   }
 
   function showFolderSkeleton(folder) {
@@ -9741,6 +10345,7 @@
   const wasEmpty = new WeakMap();
 
   function markEmptyFolders() {
+    dropGoneSlotCanvases();
     let open = false;
     for (const folder of document.querySelectorAll("zen-folder")) {
       const empty = isEmptyFolder(folder);
@@ -10326,7 +10931,16 @@
   function bookmarkTreeOf(folder) {
     const link = (tab) => {
       const url = tab.linkedBrowser?.currentURI?.spec;
-      return url && url !== "about:blank" ? { url, title: tab.label || url } : null;
+      if (url && url !== "about:blank") {
+        return { url, title: tab.label || url };
+      }
+      let lazy = "";
+      try {
+        lazy = window.SessionStore?.getLazyTabValue?.(tab, "url") || "";
+      } catch (err) {
+        // (not lazy)
+      }
+      return lazy && lazy !== "about:blank" ? { url: lazy, title: tab.label || lazy } : null;
     };
     const children = folder.allItems
       .flatMap((item) => {
@@ -10706,9 +11320,15 @@
     return pairOf(data.id)[side] || null;
   }
 
-  function addTabFor(url) {
-    return gBrowser.addTab(url || "about:blank", {
-      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  function safeWebUrl(url) {
+    return typeof url === "string" && /^https?:/i.test(url) ? url : "about:blank";
+  }
+
+  function addTabFor(url, userContextId = 0) {
+    const ctxId = Number(userContextId) || 0;
+    return gBrowser.addTab(safeWebUrl(url), {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId: ctxId }),
+      userContextId: ctxId,
       inBackground: true,
       skipAnimation: true,
     });
@@ -10737,8 +11357,8 @@
           gBrowser.removeTab(leftover, { animate: false });
         }
       }
-      a = addTabFor(data.a?.url);
-      b = addTabFor(data.b?.url);
+      a = addTabFor(data.a?.url, data.a?.userContextId);
+      b = addTabFor(data.b?.url, data.b?.userContextId);
       tagPairTab(a, data.id, "a");
       tagPairTab(b, data.id, "b");
       window.gZenViewSplitter?.splitTabs([a, b], "vsep", side === "b" ? 1 : 0);
@@ -10781,8 +11401,11 @@
     const tabs = [...(tab.group.tabs || tab.group.querySelectorAll(".tabbrowser-tab"))].filter((t) => !t.closing);
     const [a, b] = tabs;
     const id = `zia-split-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    const essential = gBrowser.addTab(tabUrl(a) || "about:blank", {
-      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    const ctxA = Number(a.getAttribute("usercontextid")) || 0;
+    const ctxB = Number(b.getAttribute("usercontextid")) || 0;
+    const essential = gBrowser.addTab(safeWebUrl(tabUrl(a)), {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId: ctxA }),
+      userContextId: ctxA,
       inBackground: true,
       skipAnimation: true,
       createLazyBrowser: true,
@@ -10790,7 +11413,7 @@
     });
     if (tabIcon(a)) {
       try {
-        gBrowser.setIcon(essential, tabIcon(a), null, Services.scriptSecurityManager.getSystemPrincipal());
+        gBrowser.setIcon(essential, tabIcon(a), null, Services.scriptSecurityManager.createNullPrincipal({ userContextId: ctxA }));
       } catch (err) {
         noteError("split essentials: icon", err);
       }
@@ -10807,8 +11430,8 @@
     }
     saveSplitData(essential, {
       id,
-      a: { url: tabUrl(a), title: a.label, icon: tabIcon(a) },
-      b: { url: tabUrl(b), title: b.label, icon: tabIcon(b) },
+      a: { url: tabUrl(a), title: a.label, icon: tabIcon(a), userContextId: ctxA },
+      b: { url: tabUrl(b), title: b.label, icon: tabIcon(b), userContextId: ctxB },
     });
     tagPairTab(a, id, "a");
     tagPairTab(b, id, "b");
@@ -10849,8 +11472,8 @@
             gBrowser.removeTab(leftover, { animate: false });
           }
         }
-        a = addTabFor(data.a?.url);
-        b = addTabFor(data.b?.url);
+        a = addTabFor(data.a?.url, data.a?.userContextId);
+        b = addTabFor(data.b?.url, data.b?.userContextId);
         window.gZenViewSplitter?.splitTabs([a, b], "vsep", -1, { activate: false });
       }
       const space = essential.getAttribute("zen-workspace-id") || window.gZenWorkspaces?.activeWorkspace;
@@ -11240,15 +11863,6 @@
       }
     };
 
-    // as a switch starts (the space coming in already has its room as it
-    // slides), and once it has settled
-    new MutationObserver((records) => {
-      if (records.some((record) => record.target.localName === "zen-workspace")) {
-        fit();
-        setTimeout(fit, 400);
-      }
-    }).observe(document.getElementById("navigator-toolbox") || root, { subtree: true, attributes: true, attributeFilter: ["active"] });
-
     let watched = null;
     const resize = new ResizeObserver(() => fit());
     const watch = () => {
@@ -11259,8 +11873,27 @@
         resize.observe(box);
       }
     };
+    // as a switch starts (the space coming in already has its room as it
+    // slides), and once it has settled; also re-check essentials box on switch/DOM change
+    const spaceObs = new MutationObserver((records) => {
+      watch();
+      if (records.some((record) => record.target.localName === "zen-workspace")) {
+        fit();
+        setTimeout(fit, 400);
+      }
+    });
+    spaceObs.observe(document.getElementById("navigator-toolbox") || root, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["active", "hidden"],
+    });
+    window.addEventListener("ZenWorkspacesUIUpdate", watch);
+    window.addEventListener("unload", () => {
+      spaceObs.disconnect();
+      resize.disconnect();
+      window.removeEventListener("ZenWorkspacesUIUpdate", watch);
+    });
     watch();
-    setInterval(watch, 5000);
     fit();
   }
 
@@ -11422,20 +12055,30 @@
     button.id = "zia-copy-link-button";
     button.className = "urlbar-page-action";
     button.setAttribute("role", "button");
+    button.setAttribute("tabindex", "0");
+    button.setAttribute("aria-label", "Copy link");
     button.setAttribute("tooltiptext", "Copy link");
     const icon = document.createXULElement("image");
     icon.className = "urlbar-icon";
     button.appendChild(icon);
-    button.addEventListener("click", (event) => {
-      if (event.button !== 0) {
-        return;
-      }
+    const triggerCopy = (event) => {
       event.stopPropagation();
       try {
         copyLink(gBrowser.selectedTab);
         showCopied(button);
       } catch (err) {
         console.error("[Zia] Copy link failed:", err);
+      }
+    };
+    button.addEventListener("click", (event) => {
+      if (event.button === 0) {
+        triggerCopy(event);
+      }
+    });
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        triggerCopy(event);
       }
     });
     siteData.before(button);
@@ -11565,6 +12208,52 @@
   const pictureFiles = new Set();
   const pictureMemo = new Map();
   const pictureSaved = new Map();
+  let pictureSaving = false;
+  let pictureTrimming = false;
+  const pictureKey = (url) => String(url).split("#")[0];
+
+  function releasePictureMemo(name) {
+    const entry = pictureMemo.get(name);
+    if (!entry) {
+      return;
+    }
+    pictureMemo.delete(name);
+    entry.then?.((bitmap) => bitmap?.close?.(), () => {});
+  }
+
+  function recordPictureSaved(url) {
+    const key = pictureKey(url);
+    if (pictureSaved.has(key)) {
+      pictureSaved.delete(key);
+    }
+    pictureSaved.set(key, Date.now());
+    while (pictureSaved.size > PICTURES_KEPT) {
+      pictureSaved.delete(pictureSaved.keys().next().value);
+    }
+  }
+
+  async function trimPictureFiles() {
+    if (pictureTrimming) {
+      return;
+    }
+    pictureTrimming = true;
+    try {
+      const files = (await IOUtils.getChildren(PICTURE_DIR, { ignoreAbsent: true })).filter((file) => file.endsWith(".webp"));
+      if (files.length <= PICTURES_KEPT) {
+        return;
+      }
+      const dated = await Promise.all(files.map(async (file) => [file, (await IOUtils.stat(file)).lastModified]));
+      dated.sort((x, y) => x[1] - y[1]);
+      for (const [file] of dated.slice(0, files.length - PICTURES_KEPT)) {
+        const name = PathUtils.filename(file);
+        pictureFiles.delete(name);
+        releasePictureMemo(name);
+        await IOUtils.remove(file, { ignoreAbsent: true });
+      }
+    } finally {
+      pictureTrimming = false;
+    }
+  }
 
   // (a 64-bit hash of the address, without its #part, as the file's name)
   function pictureName(url) {
@@ -11602,14 +12291,8 @@
     for (const file of files) {
       pictureFiles.add(PathUtils.filename(file));
     }
-    if (files.length <= PICTURES_KEPT) {
-      return;
-    }
-    const dated = await Promise.all(files.map(async (file) => [file, (await IOUtils.stat(file)).lastModified]));
-    dated.sort((x, y) => x[1] - y[1]);
-    for (const [file] of dated.slice(0, files.length - PICTURES_KEPT)) {
-      pictureFiles.delete(PathUtils.filename(file));
-      await IOUtils.remove(file, { ignoreAbsent: true });
+    if (files.length > PICTURES_KEPT) {
+      await trimPictureFiles();
     }
   }
 
@@ -11617,7 +12300,7 @@
     if (!keepsPictureOf(url)) {
       return;
     }
-    pictureSaved.set(url, Date.now());
+    recordPictureSaved(url);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.82));
     if (!blob) {
       return;
@@ -11626,7 +12309,10 @@
     await IOUtils.makeDirectory(PICTURE_DIR, { ignoreExisting: true });
     await IOUtils.write(PathUtils.join(PICTURE_DIR, name), new Uint8Array(await blob.arrayBuffer()));
     pictureFiles.add(name);
-    pictureMemo.delete(name);
+    releasePictureMemo(name);
+    if (pictureFiles.size > PICTURES_KEPT + 20) {
+      trimPictureFiles().catch((err) => noteError("hover card: trim pictures", err));
+    }
   }
 
   // (the last few read, held as pictures)
@@ -11635,16 +12321,20 @@
     if (!pictureFiles.has(name)) {
       return Promise.resolve(null);
     }
-    if (!pictureMemo.has(name)) {
-      const read = IOUtils.read(PathUtils.join(PICTURE_DIR, name))
-        .then((bytes) => createImageBitmap(new Blob([bytes], { type: "image/webp" })))
-        .catch(() => null);
-      pictureMemo.set(name, read);
-      if (pictureMemo.size > 24) {
-        pictureMemo.delete(pictureMemo.keys().next().value);
-      }
+    if (pictureMemo.has(name)) {
+      const hit = pictureMemo.get(name);
+      pictureMemo.delete(name);
+      pictureMemo.set(name, hit);
+      return hit;
     }
-    return pictureMemo.get(name);
+    const read = IOUtils.read(PathUtils.join(PICTURE_DIR, name))
+      .then((bytes) => createImageBitmap(new Blob([bytes], { type: "image/webp" })))
+      .catch(() => null);
+    pictureMemo.set(name, read);
+    while (pictureMemo.size > 24) {
+      releasePictureMemo(pictureMemo.keys().next().value);
+    }
+    return read;
   }
 
   function sizeThumbCanvas(canvas) {
@@ -11692,20 +12382,30 @@
       return;
     }
     const url = tabAddress(tab);
+    const key = pictureKey(url);
     // (at most once a minute a page, as for a card: switching back and forth between two
     // tabs took, encoded and wrote both pictures again on every switch; #593)
-    if (!keepsPictureOf(url) || Date.now() - (pictureSaved.get(url) || 0) <= PICTURE_RESAVE_MS) {
+    if (!keepsPictureOf(url) || Date.now() - (pictureSaved.get(key) || 0) <= PICTURE_RESAVE_MS) {
       return;
     }
     requestIdleCallback(
       async () => {
-        if (!tab.isConnected || tab.selected || tab.hasAttribute("pending") || tabAddress(tab) !== url) {
+        if (pictureSaving || !tab.isConnected || tab.selected || tab.hasAttribute("pending") || tabAddress(tab) !== url) {
           return;
         }
-        const canvas = document.createElementNS(XHTML_NS, "canvas");
-        sizeThumbCanvas(canvas);
-        if (await capturePage(canvas, tab)) {
-          await savePicture(url, canvas);
+        if (Date.now() - (pictureSaved.get(key) || 0) <= PICTURE_RESAVE_MS) {
+          return;
+        }
+        pictureSaving = true;
+        recordPictureSaved(url);
+        try {
+          const canvas = document.createElementNS(XHTML_NS, "canvas");
+          sizeThumbCanvas(canvas);
+          if (await capturePage(canvas, tab)) {
+            await savePicture(url, canvas);
+          }
+        } finally {
+          pictureSaving = false;
         }
       },
       { timeout: 3000 }
@@ -11741,7 +12441,7 @@
     }
     // (what's shown is kept too, at most once a minute a page)
     const url = tabAddress(tab);
-    if (captured && Date.now() - (pictureSaved.get(url) || 0) > PICTURE_RESAVE_MS) {
+    if (captured && Date.now() - (pictureSaved.get(pictureKey(url)) || 0) > PICTURE_RESAVE_MS) {
       const copy = document.createElementNS(XHTML_NS, "canvas");
       copy.width = canvas.width;
       copy.height = canvas.height;
@@ -12347,9 +13047,14 @@
     let essentialDragging = false;
     for (const name of ["setDragImage", "updateDragImage"]) {
       const original = DataTransfer.prototype[name];
-      DataTransfer.prototype[name] = function (node, x, y) {
+      if (!original || original.ziaPatched) {
+        continue;
+      }
+      const patched = function (node, x, y) {
         return isTabGhost(node) ? original.call(this, blankImage(), 0, 0) : original.call(this, node, x, y);
       };
+      patched.ziaPatched = true;
+      DataTransfer.prototype[name] = patched;
     }
 
     const tabFromEvent = (event) => {
@@ -12728,17 +13433,43 @@
     const paintedFolders = new Set();
     // Folders' boxes stretched round the room made for what's dragged: a tab, or
     // (listRoom) an essential brought down into the list, whose folders didn't open
+    // Pre-index folder headers, member rows and inner gaps once per `rows` array
+    // so paintFolders avoids O(F*N) querySelector and getComputedStyle calls per frame.
+    const folderMetaCache = new WeakMap();
+    const getFolderMeta = (rows) => {
+      let meta = folderMetaCache.get(rows);
+      if (meta) {
+        return meta;
+      }
+      meta = new Map();
+      for (const row of rows) {
+        for (let f = rowFolder(row); f; f = f.parentElement?.closest?.(FOLDER_SELECTOR)) {
+          let entry = meta.get(f);
+          if (!entry) {
+            entry = {
+              header: headerOf(f),
+              childRows: [],
+              innerGap: parseFloat(getComputedStyle(f).getPropertyValue("--zia-folder-inner-gap")) || 0,
+              lastTop: null,
+              lastGrow: null,
+            };
+            meta.set(f, entry);
+          }
+          if (row.node !== f) {
+            entry.childRows.push(row);
+          }
+        }
+      }
+      folderMetaCache.set(rows, meta);
+      return meta;
+    };
+
     const paintFolders = (
       { rows, target, pitch, height, skip, outer, moving } =
         { rows: drag.rows, target: drag.target, pitch: drag.pitch, height: drag.height, skip: notARow, outer: drag.folder, moving: drag.moving }
     ) => {
-      const folders = new Set();
-      for (const row of rows) {
-        for (let f = rowFolder(row); f; f = f.parentElement?.closest?.(FOLDER_SELECTOR)) {
-          folders.add(f);
-        }
-      }
-      for (const f of folders) {
+      const folderMeta = getFolderMeta(rows);
+      for (const [f, info] of folderMeta) {
         if (outer && (f === outer || outer.contains(f))) {
           continue;
         }
@@ -12755,19 +13486,16 @@
           let origBottom = -Infinity;
           let shownBottom = -Infinity;
           let showsTab = false;
-          for (const row of rows) {
-            if (row.node === f || !f.contains(row.node)) {
-              continue;
-            }
+          for (const row of info.childRows) {
             const slot = slotAfterHeader(row);
             origBottom = Math.max(origBottom, row.top + row.height + slot);
-            if (row.node === headerOf(f)) {
+            if (row.node === info.header) {
               top = row.delta || 0;
             }
             if (!skip(row)) {
               const intoThisSlot = slot && into && target.folder === row.node.parentElement;
               shownBottom = Math.max(shownBottom, row.top + (row.delta || 0) + row.height + (intoThisSlot ? 0 : slot));
-              showsTab ||= row.node !== headerOf(f);
+              showsTab ||= row.node !== info.header;
             }
           }
           if (into && target.slotTop != null) {
@@ -12777,14 +13505,20 @@
           if (Number.isFinite(origBottom) && Number.isFinite(shownBottom)) {
             grow = shownBottom - origBottom;
           }
-          // closed, its open tab dragged out, it loses the padding below that tab too
-          // (chrome.css): the box closed up less that and snapped the rest on the drop
           if (isCollapsed(f) && !showsTab) {
-            grow -= parseFloat(getComputedStyle(f).getPropertyValue("--zia-folder-inner-gap")) || 0;
+            grow -= info.innerGap;
           }
         }
-        f.style.setProperty("--zia-drag-bg-top", `${Math.round(top)}px`);
-        f.style.setProperty("--zia-drag-bg-grow", `${Math.round(grow)}px`);
+        const rTop = Math.round(top);
+        const rGrow = Math.round(grow);
+        if (info.lastTop !== rTop) {
+          info.lastTop = rTop;
+          f.style.setProperty("--zia-drag-bg-top", `${rTop}px`);
+        }
+        if (info.lastGrow !== rGrow) {
+          info.lastGrow = rGrow;
+          f.style.setProperty("--zia-drag-bg-grow", `${rGrow}px`);
+        }
         if (!f.hasAttribute("zia-bg-shift")) {
           f.setAttribute("zia-bg-shift", "true");
         }
@@ -13661,6 +14395,10 @@
     // refresh: closing the selected tab then picked the copy, failed, and wouldn't close
     const dropCopy = (node) => {
       liveCopies.delete(node);
+      if (node.ziaPlacementGuard) {
+        node.ziaPlacementGuard.disconnect();
+        node.ziaPlacementGuard = null;
+      }
       Element.prototype.remove.call(node);
       try {
         gBrowser.tabContainer._invalidateCachedTabs?.();
@@ -14507,7 +15245,7 @@
     }, true);
 
     const onStart = (event) => {
-      if (inLibrary(event)) {
+      if (!featureOn("dia-tab-drag") || drag || inLibrary(event)) {
         return;
       }
       const tab = tabFromEvent(event);
@@ -14521,7 +15259,6 @@
       }
     };
     window.addEventListener("dragstart", onStart, true);
-    document.getElementById("tabbrowser-tabs")?.addEventListener("dragstart", onStart, true);
 
     const acceptSplitDrop = (event) => {
       event.preventDefault();
@@ -14662,7 +15399,6 @@
           drag.tileShifts = null;
           hideProxy();
         }
-        apply(dy);
       } catch (err) {
         console.error("[Zia] Tab drag failed:", err);
       }
@@ -15533,7 +16269,6 @@
     window.addEventListener("dragend", endEssentialDrag, true);
 
     window.addEventListener("dragover", onOver, true);
-    document.getElementById("tabbrowser-tabs")?.addEventListener("dragover", onOver, true);
     window.addEventListener("dragover", fixDrop);
     // Firefox moves the dragged tab too, after Zia, and stops it at the last tab: under the
     // list its move won, two of the tab showing. Zia's move is put back after Firefox's go.
@@ -15975,7 +16710,13 @@
       true
     );
 
+    let wipeRaf = 0;
+    const dragReducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
     const settle = () => {
+      if (!drag && !droppedFrom && !essentialDropped && !moved.size && !essentialDrag && !document.documentElement.hasAttribute("zia-dragging-tab")) {
+        return;
+      }
       const droppedTab = drag?.tab || essentialDropped || null;
       if (drag?.moving && !drag.essentials && !drag.away && droppedFrom === null && isRealDrop) {
         const from = drag.moving.getBoundingClientRect();
@@ -16017,7 +16758,7 @@
               continue;
             }
             const height = tab.getBoundingClientRect().height;
-            if (height > 0) {
+            if (height > 0 && !dragReducedMotion.matches) {
               tab.animate(
                 [
                   { height: "0px", minHeight: "0px", opacity: 0, overflow: "clip" },
@@ -16124,7 +16865,7 @@
           const to = node.getBoundingClientRect();
           const dy = landing.top - to.top;
           const dx = landing.bg?.isConnected ? landing.bgLeft - landing.bg.getBoundingClientRect().left : landing.left - to.left;
-          if (!node.isConnected || node.hasAttribute("zen-essential") || (Math.abs(dy) < 2 && Math.abs(dx) < 2) || !to.height) {
+          if (!node.isConnected || node.hasAttribute("zen-essential") || dragReducedMotion.matches || (Math.abs(dy) < 2 && Math.abs(dx) < 2) || !to.height) {
             // kept a moment, past Firefox's own drop animation (see chrome.css)
             setTimeout(() => node.removeAttribute("zia-landing"), gBrowser.isTab(node) ? 0 : 400);
             return;
@@ -16175,11 +16916,16 @@
           }
         });
         if (Date.now() < blockAnimUntil) {
-          requestAnimationFrame(wipe);
+          wipeRaf = requestAnimationFrame(wipe);
         } else {
+          wipeRaf = 0;
           unlock();
         }
       };
+      if (wipeRaf) {
+        cancelAnimationFrame(wipeRaf);
+        wipeRaf = 0;
+      }
       clearTimeout(lockTimer);
       wipe();
       // the drop's own placing, now its landing is set up
@@ -16197,10 +16943,30 @@
       releaseHeld?.();
       dragGen++;
       blockAnimUntil = 0;
+      if (wipeRaf) {
+        cancelAnimationFrame(wipeRaf);
+        wipeRaf = 0;
+      }
     }, true);
     window.addEventListener("dragend", () => {
       settle();
-      setTimeout(settle, 0);
+    });
+    window.addEventListener("blur", () => {
+      if (drag || essentialDrag || document.documentElement.hasAttribute("zia-dragging-tab")) {
+        endEssentialDrag();
+        settle();
+      }
+    });
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && (drag || essentialDrag || document.documentElement.hasAttribute("zia-dragging-tab"))) {
+        endEssentialDrag();
+        settle();
+      }
+    }, true);
+    gBrowser.tabContainer.addEventListener("TabClose", (event) => {
+      if (drag && event.target === drag.tab) {
+        settle();
+      }
     });
 
     // A drag that ends where this window can't see (another window, the desktop, its tab
@@ -16448,8 +17214,9 @@
       if (!url) {
         continue;
       }
-      const selector = `.webextension-browser-action[data-extensionid="${id.replace(/["\\]/g, "\\$&")}"]`;
-      const image = `url("${url.replace(/["\\]/g, "\\$&")}")`;
+      const selector = `.webextension-browser-action[data-extensionid="${id.replace(/["\\\r\n]/g, "\\$&")}"]`;
+      const safeUrl = url.replace(/[\r\n"()\\]/g, "");
+      const image = `url("${safeUrl}")`;
       rules.push(`${selector} {
         --webextension-toolbar-image: ${image} !important;
         --webextension-toolbar-image-dark: ${image} !important;
@@ -16485,8 +17252,21 @@
     }
   }
 
-  // Only the drawing is kept: no scripts, links out, embedded pages or
-  // pictures, or event handlers
+  const ALLOWED_SVG_TAGS = new Set([
+    "svg", "g", "defs", "clippath", "mask", "lineargradient", "radialgradient", "stop",
+    "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "symbol", "title", "desc",
+  ]);
+  const ALLOWED_SVG_ATTRS = new Set([
+    "xmlns", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry",
+    "d", "points", "transform", "fill", "fill-opacity", "fill-rule", "clip-rule", "clip-path", "mask",
+    "stroke", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+    "stroke-dasharray", "stroke-dashoffset", "opacity", "color", "id", "offset", "stop-color", "stop-opacity",
+    "gradientunits", "gradienttransform", "spreadmethod", "fx", "fy", "fr", "preserveaspectratio",
+    "maskunits", "maskcontentunits", "clippathunits", "vector-effect", "paint-order", "role", "aria-hidden",
+  ]);
+
+  // Strict allowlist: only safe SVG shapes and presentation attributes survive;
+  // scripts, styles, animations, foreignObject, external links and XUL/HTML tags are dropped.
   function cleanSvgText(text) {
     const svgText = svgSourceOf(text);
     if (!svgText) {
@@ -16494,24 +17274,34 @@
     }
     const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
     const svg = doc.documentElement;
-    if (!svg || svg.localName !== "svg" || doc.getElementsByTagName("parsererror").length) {
+    if (!svg || svg.localName !== "svg" || svg.namespaceURI !== SVG_NS || doc.getElementsByTagName("parsererror").length) {
       return null;
     }
-    for (const el of [...svg.querySelectorAll("script, foreignObject, iframe, object, embed, audio, video, image, feImage")]) {
-      el.remove();
-    }
-    const outside = /url\(\s*['"]?\s*(?!#)/i;
-    for (const el of [svg, ...svg.querySelectorAll("*")]) {
+    const all = [svg, ...svg.querySelectorAll("*")];
+    for (const el of all) {
+      if (!el.isConnected) {
+        continue;
+      }
+      if (el.namespaceURI !== SVG_NS || !ALLOWED_SVG_TAGS.has(el.localName.toLowerCase())) {
+        el.remove();
+        continue;
+      }
       for (const attr of [...el.attributes]) {
-        const name = attr.name.toLowerCase();
+        const lower = attr.name.toLowerCase();
         const value = attr.value.trim();
-        if (name.startsWith("on") || ((name === "href" || name === "xlink:href") && !value.startsWith("#")) || outside.test(value)) {
-          el.removeAttribute(attr.name);
+        const lowerValue = value.toLowerCase();
+        if (lower.startsWith("xmlns:")) {
+          el.removeAttributeNode(attr);
+          continue;
+        }
+        if (!ALLOWED_SVG_ATTRS.has(lower)) {
+          el.removeAttributeNode(attr);
+          continue;
+        }
+        if (lowerValue.includes("javascript:") || /url\(\s*['"]?\s*(?!#)/i.test(value)) {
+          el.removeAttributeNode(attr);
         }
       }
-    }
-    for (const style of svg.querySelectorAll("style")) {
-      style.textContent = style.textContent.replace(/@import[^;]*;?/gi, "").replace(/url\(\s*['"]?\s*(?!#)[^)]*\)/gi, "none");
     }
     if (!svg.hasAttribute("viewBox")) {
       const width = parseFloat(svg.getAttribute("width"));
@@ -16826,7 +17616,7 @@
         const changes = changingSet().has(id);
         note.hidden = noteSeparator.hidden = !changes;
         keep.hidden = !entry?.uploaded;
-        keep.setAttribute("checked", String(!!entry?.own));
+        setAttr(keep, "checked", entry?.own ? "true" : null);
         reset.disabled = !entry;
       });
       const idOf = () => target?.getAttribute("data-extensionid");
@@ -16859,11 +17649,19 @@
     }
     watchExtButtons();
     try {
-      CustomizableUI.addListener({
+      const cuiListener = {
         onWidgetAfterDOMChange: () => watchExtButtons(),
         onWidgetAdded: () => requestAnimationFrame(watchExtButtons),
         onWidgetCreated: () => requestAnimationFrame(watchExtButtons),
-      });
+      };
+      CustomizableUI.addListener(cuiListener);
+      window.addEventListener("unload", () => {
+        try {
+          CustomizableUI.removeListener(cuiListener);
+        } catch (err) {
+          noteError("extension icons: remove listener", err);
+        }
+      }, { once: true });
     } catch (err) {
       noteError("extension icons: listen", err);
     }
@@ -16957,7 +17755,7 @@
         }
         const icon = target.icon(subject);
         keep.hidden = !isOwnIcon(icon);
-        keep.setAttribute("checked", String(ownColoursOf(icon)));
+        setAttr(keep, "checked", ownColoursOf(icon) ? "true" : null);
         remove.disabled = !icon;
       });
       const run = (what) => async () => {
@@ -17069,13 +17867,22 @@
 
     // Letting go, the keys slide back off to the right the way they came
     let leaving = null;
+    let holdTimer = 0;
+    const cancelHold = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = 0;
+      }
+    };
     const show = () => {
+      cancelHold();
       clearTimeout(leaving);
       setFlag("zia-tab-numbers-leaving", false);
       tabs = numberTabs();
       setFlag("zia-tab-numbers", true);
     };
     const hide = () => {
+      cancelHold();
       typed = "";
       markTarget();
       if (root.hasAttribute("zia-tab-numbers") && !Services.prefs.getBoolPref(TAB_NUMBERS_ALWAYS_PREF, false)) {
@@ -17114,8 +17921,14 @@
         "keydown",
         (event) => {
           if (isModKey(event)) {
-            if (!event.repeat && !root.hasAttribute("zia-tab-numbers")) {
-              show();
+            if (!event.repeat && !root.hasAttribute("zia-tab-numbers") && !holdTimer) {
+              // Delay showing numbers slightly so everyday shortcuts (Cmd+C/V/T/W) pay zero layout cost
+              holdTimer = setTimeout(() => {
+                holdTimer = 0;
+                if (Services.focus.activeWindow === window) {
+                  show();
+                }
+              }, 160);
             }
             return;
           }
@@ -17124,6 +17937,7 @@
           // Cmd/Ctrl+0, the page back to its own size, unless it carries on a number
           // being typed (10, 20…). Held back, the zoom couldn't be reset.
           if (digit === "0" && modHeld(event) && !(typed && startsANumber(`${typed}0`))) {
+            cancelHold();
             return;
           }
           if (digit !== undefined && modHeld(event)) {
@@ -17134,11 +17948,14 @@
               lastDigit = stamp;
               onDigit(digit);
             }
-          } else if (root.hasAttribute("zia-tab-numbers")) {
-            // Any other shortcut (Cmd+W, Cmd+T…) or key: the keys go, and
-            // nothing is chosen. Closing a tab can lose the letting go of
-            // Cmd, which would otherwise leave them up.
-            hide();
+          } else {
+            cancelHold();
+            if (root.hasAttribute("zia-tab-numbers")) {
+              // Any other shortcut (Cmd+W, Cmd+T…) or key: the keys go, and
+              // nothing is chosen. Closing a tab can lose the letting go of
+              // Cmd, which would otherwise leave them up.
+              hide();
+            }
           }
         },
         options
@@ -17244,6 +18061,8 @@
       if (!overlay.isConnected || overlay.hasAttribute("closing")) {
         return;
       }
+      clearInterval(watch);
+      window.removeEventListener("message", onMessage);
       overlay.setAttribute("closing", "");
       setTimeout(() => {
         try {
@@ -17269,7 +18088,7 @@
         return;
       }
       // Star on GitHub: a tab in this window, and the tour is done
-      if (message.action === "open" && /^https:\/\/github\.com\/z1n-k\/zia\/?$/.test(message.url || "")) {
+      if (message.action === "open" && /^https:\/\/github\.com\/BoluxByte\/zia\/?$/.test(message.url || "")) {
         gBrowser.selectedTab = gBrowser.addTrustedTab(message.url);
       }
       if (message.action === "open" || message.action === "done") {
@@ -17336,10 +18155,11 @@
         if (!Services.prefs.getBoolPref(pref, false)) {
           return;
         }
-        Services.prefs.setBoolPref(pref, false);
-        if (Services.wm.getMostRecentWindow("navigator:browser") === window) {
-          showWelcome(mode);
+        if (Services.wm.getMostRecentWindow("navigator:browser") !== window) {
+          return;
         }
+        Services.prefs.setBoolPref(pref, false);
+        showWelcome(mode);
       };
       watchPrefs(pref, again);
       again();
@@ -17367,6 +18187,7 @@
   // The sink waits out that rebuild, or the strip work eats into it and
   // the drop looks quicker than a close or an expand.
   const glanceClosing = new WeakSet();
+  const glanceCapturing = new WeakSet();
   let glanceSplitOpen = false;
 
   function glanceTabsOnNormalTabs() {
@@ -17534,22 +18355,31 @@
   }
 
   async function photographGlance(glanceTab) {
-    const canvas = glanceThumbParts(glanceTab);
+    if (glanceCapturing.has(glanceTab)) {
+      return;
+    }
     const browser = glanceTab.linkedBrowser;
     const windowGlobal = browser?.browsingContext?.currentWindowGlobal;
     const width = browser?.clientWidth;
     const height = browser?.clientHeight;
-    if (!canvas || !windowGlobal || !width || !height) {
+    if (!windowGlobal || !width || !height) {
+      return;
+    }
+    const canvas = glanceThumbParts(glanceTab);
+    if (!canvas) {
       return;
     }
     // The top of the page, cut to the tile's shape
     const rectHeight = Math.min(height, (width * GLANCE_THUMB_H) / GLANCE_THUMB_W);
     const scale = canvas.width / width;
+    glanceCapturing.add(glanceTab);
     let bitmap = null;
     try {
       bitmap = await windowGlobal.drawSnapshot(new DOMRect(0, 0, width, rectHeight), scale, "white");
     } catch (err) {
       return;
+    } finally {
+      glanceCapturing.delete(glanceTab);
     }
     // Expanded into a normal tab while the shot was being taken: the
     // canvas is already gone, and a late paint must not put it back.
@@ -17638,11 +18468,29 @@
       fullyOpenGlance.ziaGlanceSink = true;
       manager.fullyOpenGlance = fullyOpenGlance;
     }
-    const photographShowing = () => {
-      if (!on() || document.hidden) {
+    let thumbTimer = 0;
+    const stopThumbTimer = () => {
+      if (thumbTimer) {
+        clearInterval(thumbTimer);
+        thumbTimer = 0;
+      }
+    };
+    const syncThumbTimer = (count) => {
+      if (!on() || count === 0) {
+        stopThumbTimer();
         return;
       }
-      for (const glanceTab of glanceTabsOnNormalTabs()) {
+      if (!thumbTimer) {
+        thumbTimer = setInterval(photographShowing, GLANCE_THUMB_EVERY);
+      }
+    };
+    const photographShowing = () => {
+      const glanceTabs = glanceTabsOnNormalTabs();
+      syncThumbTimer(glanceTabs.length);
+      if (!on() || document.hidden || !glanceTabs.length) {
+        return;
+      }
+      for (const glanceTab of glanceTabs) {
         const parent = glanceTab.parentElement?.closest(".tabbrowser-tab");
         // only a glance that's on screen: while it's open Zen selects the
         // glance's own tab, not the one it came from
@@ -17657,7 +18505,7 @@
     // A glance opening: photographed as it appears, as it loads, and after.
     // Opening it into a normal tab takes the mark off the same tab; the
     // picture sinks back into the tab it came from.
-    new MutationObserver((records) => {
+    const observer = new MutationObserver((records) => {
       let opened = false;
       for (const record of records) {
         const tab = record.target;
@@ -17675,19 +18523,31 @@
       if (opened) {
         // cut where the tab ends before it's first drawn, not after
         glanceTabsOnNormalTabs().forEach(cutGlanceAtTab);
+        syncThumbTimer(1);
         [150, 600, 1500].forEach((ms) => setTimeout(photographShowing, ms));
+      } else {
+        syncThumbTimer(glanceTabsOnNormalTabs().length);
       }
-    }).observe(gBrowser.tabContainer, { subtree: true, attributes: true, attributeFilter: ["zen-glance-tab"] });
+    });
+    observer.observe(gBrowser.tabContainer, { subtree: true, attributes: true, attributeFilter: ["zen-glance-tab"] });
     gBrowser.tabContainer.addEventListener("TabSelect", () => setTimeout(photographShowing, 300));
-    gBrowser.addTabsProgressListener({
+    gBrowser.tabContainer.addEventListener("TabClose", () => setTimeout(() => syncThumbTimer(glanceTabsOnNormalTabs().length), 0));
+    const progressListener = {
       onStateChange(browser, webProgress, request, flags) {
         if (webProgress?.isTopLevel && flags & Ci.nsIWebProgressListener.STATE_STOP &&
             gBrowser.getTabForBrowser(browser)?.hasAttribute("zen-glance-tab")) {
           setTimeout(photographShowing, 200);
         }
       },
+    };
+    gBrowser.addTabsProgressListener(progressListener);
+    window.addEventListener("unload", () => {
+      stopThumbTimer();
+      observer.disconnect();
+      try {
+        gBrowser.removeTabsProgressListener(progressListener);
+      } catch (err) {}
     });
-    setInterval(photographShowing, GLANCE_THUMB_EVERY);
     photographShowing();
 
     // A tab with a glance: its close button, which sits over the picture,
@@ -18055,14 +18915,23 @@
       hoveredRow = -1;
       update();
     });
-    for (const type of ["select", "wheel", "keydown", "click", "focus", "blur"]) {
+    for (const type of ["select", "wheel", "keydown", "click", "focus", "blur", "scroll"]) {
       tree.addEventListener(type, update, true);
     }
+    const resizeObs = new win.ResizeObserver(update);
+    resizeObs.observe(tree);
+    const body = tree.treeBody || tree.querySelector("treechildren");
+    const treeObs = new win.MutationObserver(update);
+    treeObs.observe(tree, { attributes: true, childList: true, subtree: true, attributeFilter: ["open", "hidden", "rows", "curpos"] });
+    if (body && body !== tree) {
+      resizeObs.observe(body);
+    }
     win.addEventListener("resize", update);
-    // rows coming and going (a search, a folder opened) and scrolling the
-    // tree itself don't all tell anyone: checked over as well while open
-    const every = win.setInterval(update, 250);
-    win.addEventListener("unload", () => win.clearInterval(every));
+    win.addEventListener("unload", () => {
+      win.removeEventListener("resize", update);
+      resizeObs.disconnect();
+      treeObs.disconnect();
+    });
     update();
   }
 
@@ -18288,9 +19157,13 @@
       return run.finished.catch(() => {}).then(() => () => run.cancel());
     };
     let wasHidden = box.hidden;
+    let hideGen = 0;
     new MutationObserver(() => {
-      if (wasHidden && !box.hidden && beside()) {
-        slide(true).catch((err) => noteError("sidebar panels: slide in", err));
+      if (wasHidden && !box.hidden) {
+        hideGen++;
+        if (beside()) {
+          slide(true).catch((err) => noteError("sidebar panels: slide in", err));
+        }
       }
       wasHidden = box.hidden;
     }).observe(box, { attributes: true, attributeFilter: ["hidden"] });
@@ -18302,9 +19175,11 @@
       let sliding = false;
       controller.hide = function (...args) {
         if (sliding || box.hidden || !beside()) {
+          hideGen++;
           return hide.apply(this, args);
         }
         sliding = true;
+        const gen = ++hideGen;
         slide(false)
           .catch((err) => {
             noteError("sidebar panels: slide out", err);
@@ -18313,7 +19188,9 @@
           .then((undo) => {
             sliding = false;
             try {
-              hide.apply(this, args);
+              if (gen === hideGen && !box.hidden) {
+                hide.apply(this, args);
+              }
             } finally {
               undo?.();
             }
@@ -18374,6 +19251,7 @@
   // Zen's tap leaves the timing to macOS, which never plays it with the fingers
   // held still; this asks AppKit to play it now (null where it can't).
   let tapNow;
+  let tapObjc = null;
   function nativeTapNow() {
     if (tapNow !== undefined) {
       return tapNow;
@@ -18392,13 +19270,30 @@
       const sendFeedback = objc.declare("objc_msgSend", ctypes.default_abi, ctypes.void_t, id, id, ctypes.long, ctypes.unsigned_long);
       const manager = getClass("NSHapticFeedbackManager");
       if (manager.isNull()) {
+        objc.close();
         return tapNow;
       }
       const performer = send(manager, selector("defaultPerformer"));
+      if (performer.isNull()) {
+        objc.close();
+        return tapNow;
+      }
+      tapObjc = objc;
       const perform = selector("performFeedbackPattern:performanceTime:");
       // NSHapticFeedbackPatternAlignment (1), as Zen's; NSHapticFeedbackPerformanceTimeNow (1)
       tapNow = () => sendFeedback(performer, perform, 1, 1);
+      window.addEventListener("unload", () => {
+        if (tapObjc) {
+          try {
+            tapObjc.close();
+          } catch (err) {}
+          tapObjc = null;
+          tapNow = undefined;
+        }
+      }, { once: true });
     } catch (err) {
+      tapObjc?.close();
+      tapObjc = null;
       noteError("swipe arrow: native tap", err);
     }
     return tapNow;
@@ -18698,7 +19593,14 @@
         item.style.removeProperty(name);
       }
     };
-    library.addEventListener("pointermove", (event) => {
+    let moveRaf = 0;
+    let lastEvent = null;
+    const applyLift = () => {
+      moveRaf = 0;
+      const event = lastEvent;
+      if (!event) {
+        return;
+      }
       const item = event.target.closest?.(".zen-library-media-item");
       if (item !== current) {
         settle(current);
@@ -18708,6 +19610,9 @@
         return;
       }
       const box = item.getBoundingClientRect();
+      if (!box.width || !box.height) {
+        return;
+      }
       const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
       const y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
       item.setAttribute("zia-lifting", "true");
@@ -18718,8 +19623,19 @@
       item.style.setProperty("--zia-lift-sy", `${(-(y - 0.5) * 8).toFixed(1)}px`);
       item.style.setProperty("--zia-lift-mx", `${(x * 100).toFixed(1)}%`);
       item.style.setProperty("--zia-lift-my", `${(y * 100).toFixed(1)}%`);
+    };
+    library.addEventListener("pointermove", (event) => {
+      lastEvent = event;
+      if (!moveRaf) {
+        moveRaf = requestAnimationFrame(applyLift);
+      }
     });
     library.addEventListener("pointerleave", () => {
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      lastEvent = null;
       settle(current);
       current = null;
     });
@@ -18798,6 +19714,8 @@
     // (none with Zen's own Library look: unstyled but for its glass edge, it sat
     // as an empty box under the sections)
     if (libraryZenLook()) {
+      column.__ziaRailRo?.disconnect();
+      column.__ziaRailRo = null;
       rail?.remove();
       return;
     }
@@ -18805,7 +19723,9 @@
       rail = document.createElementNS(XHTML_NS, "div");
       rail.className = "zia-library-rail";
       column.appendChild(rail);
-      new ResizeObserver(() => placeRail(column, rail, true)).observe(column);
+      column.__ziaRailRo?.disconnect();
+      column.__ziaRailRo = new ResizeObserver(() => placeRail(column, rail, true));
+      column.__ziaRailRo.observe(column);
     }
     placeRail(column, rail, !rail.hasAttribute("placed"));
   }
@@ -18921,17 +19841,38 @@
 
     // the Library is only made the first time it's opened
     let watched = null;
+    let sectionRaf = 0;
+    let pendingRail = false;
+    let pendingOpen = false;
     const sectionWatcher = new MutationObserver((records) => {
-      addButtons(watched);
-      safely("library: space inks", () => inkLibrarySpaces(watched));
-      safely("library: group icons", () => iconLibraryGroups(watched));
       if (!records.every((record) => record.target.classList?.contains("zia-library-rail"))) {
-        safely("library: rail", () => railLibrarySections(watched));
+        pendingRail = true;
       }
       if (records.some((record) => record.target === watched && record.attributeName === "open") && watched.hasAttribute("open")) {
-        safely("library: rows", matchLibraryRowsToTabs);
-        safely("library: page overlap", () => fitLibraryToPage(watched));
+        pendingOpen = true;
       }
+      if (sectionRaf) {
+        return;
+      }
+      sectionRaf = requestAnimationFrame(() => {
+        sectionRaf = 0;
+        const doRail = pendingRail;
+        const doOpen = pendingOpen;
+        pendingRail = pendingOpen = false;
+        if (!watched) {
+          return;
+        }
+        addButtons(watched);
+        safely("library: space inks", () => inkLibrarySpaces(watched));
+        safely("library: group icons", () => iconLibraryGroups(watched));
+        if (doRail) {
+          safely("library: rail", () => railLibrarySections(watched));
+        }
+        if (doOpen && watched.hasAttribute("open")) {
+          safely("library: rows", matchLibraryRowsToTabs);
+          safely("library: page overlap", () => fitLibraryToPage(watched));
+        }
+      });
     });
     const watchLibrary = () => {
       const library = document.querySelector("zen-library");
@@ -18949,7 +19890,29 @@
       new MutationObserver(watchLibrary).observe(toolbox.parentNode, { childList: true });
     }
     watchLibrary();
-    window.addEventListener("resize", () => watched && safely("library: page overlap", () => fitLibraryToPage(watched)));
+    let resizeRaf = 0;
+    const onResize = () => {
+      if (!watched || resizeRaf) {
+        return;
+      }
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (watched) {
+          safely("library: page overlap", () => fitLibraryToPage(watched));
+        }
+      });
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("unload", () => {
+      sectionWatcher.disconnect();
+      window.removeEventListener("resize", onResize);
+      if (sectionRaf) {
+        cancelAnimationFrame(sectionRaf);
+      }
+      if (resizeRaf) {
+        cancelAnimationFrame(resizeRaf);
+      }
+    });
     // (and before the downloads fan out above the Library button)
     document.getElementById("zen-library-button")?.addEventListener("mouseenter", () => safely("library: rows", matchLibraryRowsToTabs));
     safely("library: rows", matchLibraryRowsToTabs);
@@ -19007,19 +19970,35 @@
       const parts = getComputedStyle(root).getPropertyValue(name).match(/[\d.]+/g)?.map(Number) || [255, 255, 255, 0];
       return parts.length > 3 ? parts : [...parts, 1];
     };
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const shine = (owner, to, ms, done) => {
       const run = shines.get(owner) || { level: 0, frame: 0 };
       cancelAnimationFrame(run.frame);
       shines.set(owner, run);
       const light = rgba("--zia-glass-press-light");
       const wash = rgba("--zia-glass-press-wash");
+      const paint = ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a * run.level})`;
+      if (reducedMotion.matches || !owner.isConnected) {
+        run.level = to;
+        run.frame = 0;
+        if (owner.isConnected) {
+          owner.style.setProperty("--zia-press-light", paint(light));
+          owner.style.setProperty("--zia-press-wash", paint(wash));
+        }
+        done?.();
+        return;
+      }
       const from = run.level;
       const start = performance.now();
       const step = (now) => {
+        if (!owner.isConnected) {
+          run.frame = 0;
+          shines.delete(owner);
+          return;
+        }
         const t = Math.min(1, (now - start) / ms);
         // (ease out)
         run.level = from + (to - from) * (1 - (1 - t) ** 3);
-        const paint = ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a * run.level})`;
         owner.style.setProperty("--zia-press-light", paint(light));
         owner.style.setProperty("--zia-press-wash", paint(wash));
         if (t < 1) {
@@ -19033,7 +20012,7 @@
     };
     const placeLight = (event) => {
       const box = pressedBox?.getBoundingClientRect();
-      if (box) {
+      if (box && pressed) {
         pressed.style.setProperty("--zia-press-x", `${event.clientX - box.left}px`);
         pressed.style.setProperty("--zia-press-y", `${event.clientY - box.top}px`);
       }
@@ -19044,33 +20023,6 @@
     const follow = (event) => {
       if (pressed && (event.clientX || event.clientY)) {
         placeLight(event);
-      }
-    };
-    const press = (event) => {
-      // (only with Zia's glass on, an option)
-      if (event.button !== 0 || !Services.prefs.getBoolPref("zia.glass", false)) {
-        return;
-      }
-      for (const node of event.composedPath()) {
-        if (node.nodeType !== Node.ELEMENT_NODE) {
-          continue;
-        }
-        const match = PRESSABLE.find(([selector]) => node.matches(selector));
-        if (!match) {
-          continue;
-        }
-        const owner = match[1](node);
-        const lit = owner && match[2](owner, node);
-        if (!lit) {
-          return;
-        }
-        pressed = owner;
-        pressedBox = lit;
-        placeLight(event);
-        owner.setAttribute("zia-glass-press", "in");
-        pressedAt = performance.now();
-        shine(owner, 1, 60);
-        return;
       }
     };
     const letGo = () => {
@@ -19098,10 +20050,38 @@
         });
       }, lit);
     };
+    const press = (event) => {
+      if (event.button !== 0 || !Services.prefs.getBoolPref("zia.glass", false)) {
+        return;
+      }
+      for (const node of event.composedPath()) {
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+          continue;
+        }
+        const match = PRESSABLE.find(([selector]) => node.matches(selector));
+        if (!match) {
+          continue;
+        }
+        const owner = match[1](node);
+        const lit = owner && match[2](owner, node);
+        if (!lit) {
+          return;
+        }
+        if (pressed && pressed !== owner) {
+          letGo();
+        }
+        pressed = owner;
+        pressedBox = lit;
+        placeLight(event);
+        owner.setAttribute("zia-glass-press", "in");
+        pressedAt = performance.now();
+        shine(owner, 1, 60);
+        return;
+      }
+    };
     const PRESS_EVENTS = [
       ["pointerdown", press],
       ["pointermove", follow],
-      ["mousemove", follow],
       ["dragover", follow],
       ["pointerup", letGo],
       ["mouseup", letGo],
@@ -19110,31 +20090,56 @@
       // (the window losing focus mid-press; not a field inside it)
       ["blur", (event) => event.target === window && letGo()],
     ];
-    for (const [type, handler] of PRESS_EVENTS) {
-      window.addEventListener(type, handler, true);
-    }
+    let attached = false;
+    const detach = () => {
+      if (!attached) {
+        return;
+      }
+      attached = false;
+      letGo();
+      for (const [type, handler] of PRESS_EVENTS) {
+        window.removeEventListener(type, handler, true);
+      }
+    };
+    const sync = () => {
+      const on = Services.prefs.getBoolPref("zia.glass", false);
+      if (on && !attached) {
+        attached = true;
+        for (const [type, handler] of PRESS_EVENTS) {
+          window.addEventListener(type, handler, true);
+        }
+      } else if (!on && attached) {
+        detach();
+      }
+    };
+    watchPrefs("zia.glass", sync);
+    window.addEventListener("unload", detach, { once: true });
+    sync();
   }
   // ---------- Zia's settings: rows shown only with the setting they belong to
   // Sine's first check of a row's conditions (preferences.json) runs before the row
   // is on the page, so every row showed; Zia applies them as its rows arrive.
   function fixSettingsConditions() {
     let rows = null;
+    let defaults = null;
     const loadRows = async () => {
       if (!rows) {
         const prefs = await (await fetch("chrome://sine/content/zia/preferences.json")).json();
+        defaults = new Map(prefs.filter((pref) => pref.property && pref.defaultValue !== undefined).map((pref) => [pref.property, pref.defaultValue]));
         rows = new Map(prefs.filter((pref) => pref.conditions).map((pref) => [(pref.id ?? pref.property).replaceAll(".", "-"), pref]));
       }
       return rows;
     };
 
     const prefValue = ({ property, value }) => {
+      const fallback = defaults?.get(property);
       if (typeof value === "boolean") {
-        return Services.prefs.getBoolPref(property, false);
+        return Services.prefs.getBoolPref(property, typeof fallback === "boolean" ? fallback : false);
       }
       if (typeof value === "number") {
-        return Services.prefs.getIntPref(property, 0);
+        return Services.prefs.getIntPref(property, typeof fallback === "number" ? fallback : 0);
       }
-      return Services.prefs.getStringPref(property, "");
+      return Services.prefs.getStringPref(property, typeof fallback === "string" ? fallback : "");
     };
     // (Sine's rules: "if" or "not", nested lists with their own "operator",
     // and a row's own list "OR" unless it says otherwise)
@@ -19252,13 +20257,22 @@
     // growing, say), so the rewording is put back whenever the tip or the
     // marks it's set off change. (A tip is only set when it differs, so
     // this settles.)
-    new MutationObserver(retipAll).observe(gBrowser.tabContainer, {
+    new MutationObserver((records) => {
+      const seen = new Set();
+      for (const record of records) {
+        const tab = record.target?.closest?.(".tabbrowser-tab");
+        if (tab && !seen.has(tab)) {
+          seen.add(tab);
+          retip(tab);
+        }
+      }
+    }).observe(gBrowser.tabContainer, {
       subtree: true,
       attributes: true,
       attributeFilter: ["zen-glance-tab", "pinned", "tooltiptext", "data-l10n-args"],
     });
     for (const type of ["TabOpen", "TabPinned", "TabUnpinned"]) {
-      gBrowser.tabContainer.addEventListener(type, retipAll);
+      gBrowser.tabContainer.addEventListener(type, (event) => retip(event.target));
     }
     retipAll();
   }
@@ -19304,14 +20318,15 @@
         stash(el);
       }
     };
-    // (the window itself, not the sidebar's box: the top row's add-ons
-    // sit outside it. New buttons — an add-on installed, a space made —
-    // are stashed as they land, and a tip Zen rewrites is re-stashed,
-    // the wrapper's along with the button's.)
+    // Scope observation to toolbar containers (never document.documentElement) and
+    // ignore tooltiptext removals so stash() never self-retriggers.
     stashUnder(document);
-    new MutationObserver((records) => {
+    const tipObs = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === "attributes") {
+          if (record.target?.getAttribute?.("tooltiptext") === null) {
+            continue;
+          }
           if (record.target?.matches?.(TIPPED) || record.target?.querySelector?.(TIPPED)) {
             stash(record.target);
           }
@@ -19321,7 +20336,13 @@
           }
         }
       }
-    }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["tooltiptext"] });
+    });
+    for (const sel of ["#nav-bar", "#PersonalToolbar", "#TabsToolbar", "#zen-sidebar-foot-buttons"]) {
+      const container = document.querySelector(sel);
+      if (container) {
+        tipObs.observe(container, { subtree: true, childList: true, attributes: true, attributeFilter: ["tooltiptext"] });
+      }
+    }
 
     let card = null;
     let current = null;
@@ -19348,24 +20369,37 @@
       card.style.transformOrigin = `center ${below ? "top" : "bottom"}`;
     };
 
+    const tipTextOf = (el) => {
+      for (let n = el; n && !inPopup(n); n = n.parentElement) {
+        const stashed = n.getAttribute?.(TIP_ATTR);
+        if (stashed) {
+          return stashed;
+        }
+        if (n.matches?.("toolbar, #navigator-toolbox")) {
+          break;
+        }
+      }
+      return el.getAttribute("tooltiptext") || el.getAttribute("aria-label") || el.getAttribute("label") || "";
+    };
+
     const show = (el) => {
-      const text =
-        el.getAttribute(TIP_ATTR) ||
-        el.getAttribute("tooltiptext") ||
-        el.getAttribute("aria-label") ||
-        el.getAttribute("label") ||
-        "";
+      const text = tipTextOf(el);
       if (!text.trim()) {
         return;
       }
       if (!card) {
         card = document.createElementNS(XHTML_NS, "div");
         card.id = "zia-tip-card";
+        card.setAttribute("role", "tooltip");
         card.hidden = true;
         root.appendChild(card);
       }
       const wasUp = cardUp();
+      if (current && current !== el && current.getAttribute("aria-describedby") === "zia-tip-card") {
+        current.removeAttribute("aria-describedby");
+      }
       current = el;
+      el.setAttribute("aria-describedby", "zia-tip-card");
       card.textContent = text;
       card.hidden = false;
       place(el);
@@ -19385,6 +20419,10 @@
     const hide = () => {
       clearTimeout(showTimer);
       clearTimeout(hideTimer);
+      hovered = null;
+      if (current?.getAttribute?.("aria-describedby") === "zia-tip-card") {
+        current.removeAttribute("aria-describedby");
+      }
       current = null;
       if (card && !card.hidden && !card.hasAttribute("zia-closing")) {
         card.removeAttribute("zia-snap");
@@ -19480,6 +20518,18 @@
       clearTimeout(hideTimer);
       hideTimer = setTimeout(hide, TIP_GRACE);
     });
+    root.addEventListener("focusin", (event) => {
+      const el = tippedTarget(event.target);
+      if (el && el.matches(":focus-visible")) {
+        clearTimeout(hideTimer);
+        show(el);
+      }
+    });
+    root.addEventListener("focusout", (event) => {
+      if (current && event.target === current) {
+        hide();
+      }
+    });
     for (const type of ["mousedown", "dragstart", "contextmenu", "popupshown"]) {
       window.addEventListener(type, () => hide(), true);
     }
@@ -19523,6 +20573,9 @@
     win.openPreferences("paneSineMods");
     for (let i = 0; i < 40; i++) {
       await new Promise((resolve) => win.setTimeout(resolve, 100));
+      if (win.closed) {
+        return;
+      }
       const browser = win.gBrowser.selectedBrowser;
       if (!browser.currentURI?.spec.startsWith("about:preferences")) {
         continue;
@@ -19592,7 +20645,8 @@
     // This page
     ziaAction("Copy Link as Markdown", "link", (win) => {
       const tab = win.gBrowser.selectedTab;
-      copyText(`[${tab.label.replace(/[[\]]/g, "")}](${win.gBrowser.currentURI.spec})`);
+      const spec = win.gBrowser.currentURI.spec.replace(/\(/g, "%28").replace(/\)/g, "%29");
+      copyText(`[${tab.label.replace(/[[\]]/g, "")}](${spec})`);
     }, isWebPage),
     ziaAction("Copy Clean Link", "link", (win) => copyText(cleanLink(win.gBrowser.currentURI)), isWebPage),
     ziaAction("Mute Tab", "media-mute", (win) => win.gBrowser.selectedTab.toggleMuteAudio(), (win) => isPage(win) && !win.gBrowser.selectedTab.muted),
@@ -19610,11 +20664,11 @@
     ziaAction("Close Other Tabs", "close", (win) => win.gBrowser.removeAllTabsBut(win.gBrowser.selectedTab), (win) => win.gBrowser.visibleTabs.some((tab) => !tab.pinned && !tab.selected)),
     ziaAction("Unload Other Tabs", "moon-stars", (win) => {
       for (const tab of win.gBrowser.visibleTabs) {
-        if (!tab.selected && tab.linkedPanel) {
+        if (!tab.selected && tab.linkedPanel && tab.linkedBrowser?.isRemoteBrowser !== false && !tab.group?.hasAttribute("split-view-group")) {
           win.gBrowser.discardBrowser(tab);
         }
       }
-    }, (win) => win.gBrowser.visibleTabs.some((tab) => !tab.selected && tab.linkedPanel)),
+    }, (win) => win.gBrowser.visibleTabs.some((tab) => !tab.selected && tab.linkedPanel && tab.linkedBrowser?.isRemoteBrowser !== false && !tab.group?.hasAttribute("split-view-group"))),
     ziaAction("Add to Multiview", "split", (win) => win.ZiaCommands?.addToMultiview(), (win) => !!win.ZiaCommands?.canAddToMultiview()),
     // History and Zia
     ziaAction("Downloads", "downloads", "Tools:Downloads"),
@@ -19682,9 +20736,9 @@
   // (also its initials, so "pip" finds Picture-in-Picture)
   function namesCommand(query, result) {
     const plain = (text) => text.toLowerCase().replace(/['’]/g, "");
-    const words = plain(query).trim().split(/\s+/).filter(Boolean);
+    const words = plain(query).trim().split(/[\s\-_]+/).filter(Boolean);
     const name = plain(`${result.payload.title || ""} ${result.payload.prettyName || ""}`);
-    const nameWords = name.split(/[\s\-–:/.()]+/).filter(Boolean);
+    const nameWords = name.split(/[\s\-–:/.()_]+/).filter(Boolean);
     const initials = nameWords.map((nameWord) => nameWord[0]).join("");
     return (
       words.every((word) => nameWords.some((nameWord) => nameWord.startsWith(word))) ||
@@ -19791,7 +20845,7 @@
         colourProvider?.manager.unregisterProvider(colourProvider.provider);
       } catch (err) {}
       for (const other of Services.wm.getEnumerator("navigator:browser")) {
-        if (other !== window && other.ZiaCommands) {
+        if (other !== window && !other.closed && other.ZiaCommands) {
           other.ZiaCommands.takeOver();
           break;
         }
@@ -19862,8 +20916,7 @@
       }
 
       async isActive({ searchString }) {
-        this.colour = colourOf(searchString || "");
-        return !!this.colour;
+        return !!colourOf(searchString || "");
       }
 
       getViewTemplate() {
@@ -19894,13 +20947,17 @@
       }
 
       startQuery(queryContext, addCallback) {
+        const colour = colourOf(queryContext.searchString || "");
+        if (!colour) {
+          return;
+        }
         addCallback(
           this,
           new UrlbarResult({
             type: UrlbarShared.RESULT_TYPE.DYNAMIC,
             source: UrlbarShared.RESULT_SOURCE.OTHER_LOCAL,
             suggestedIndex: 1,
-            payload: { dynamicType: "ziaColour", ...this.colour },
+            payload: { dynamicType: "ziaColour", ...colour },
           })
         );
       }
@@ -20210,123 +21267,8 @@
     return undefined;
   }
 
-  // ----- modes: pure geometry over (size, t, opts), one per state
-
-  // weaving: three strands plait around the sphere
-  function orbFrameBraid(size, t, o) {
-    const cx = size / 2;
-    const cy = size / 2;
-    const R = (size / 2) * 0.76;
-    const pt = orbProjector(t * 0.4, 0.3, cx, cy, 1);
-    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
-    const dots = [];
-    const ghostN = o.ghostN ?? 150;
-    for (let i = 0; i < ghostN; i++) {
-      const d = orbFibDir(i, ghostN);
-      const [px, py, z] = pt(d[0] * R, d[1] * R, d[2] * R);
-      const depth = (z / R + 1) / 2;
-      dots.push({ x: px, y: py, z, r: 0.8 * rs, white: 0.78, a: 0.1 + 0.22 * depth });
-    }
-    const strandN = o.strandN ?? 52;
-    const turns = o.turns ?? 3;
-    for (let s = 0; s < 3; s++) {
-      const phase = (s / 3) * 2 * Math.PI;
-      for (let i = 0; i < strandN; i++) {
-        const u = (orbFrac(i / strandN + t * 0.045) * 2 - 1) * 0.96;
-        const surf = Math.sqrt(Math.max(0, 1 - u * u));
-        const endFade = Math.min(1, (1 - Math.abs(u)) / 0.1);
-        const a = u * Math.PI * turns + phase;
-        const weave = 1 + 0.075 * Math.sin(u * Math.PI * turns * 2 + phase * 2 + t * 0.8);
-        const rr = surf * R * weave;
-        const [px, py, zr] = pt(Math.cos(a) * rr, u * R * weave, Math.sin(a) * rr);
-        const depth = (zr / R + 1) / 2;
-        dots.push({
-          x: px,
-          y: py,
-          z: zr,
-          r: ((o.rBase ?? 1.2) + (o.rDepth ?? 1.8) * depth) * rs,
-          white: 0.55 - 0.45 * depth,
-          a: endFade * (0.45 + 0.55 * depth),
-        });
-      }
-    }
-    return orbFinalize(dots, [], o.rMin);
-  }
-
-  // solving: the scramble-then-solve schedule and the quarter-turn moves
-  function orbSolveCycle(time, count, slotDur, rest) {
-    const cyc = 2 * count * slotDur + rest;
-    const tc = time % cyc;
-    const amount = new Array(count).fill(0);
-    let active = -1;
-    if (tc < 2 * count * slotDur) {
-      const slot = Math.floor(tc / slotDur);
-      const p = (tc - slot * slotDur) / slotDur;
-      const cl = Math.min(1, p / 0.7);
-      const ep = 1 - (1 - cl) ** 3;
-      if (slot < count) {
-        for (let i = 0; i < slot; i++) {
-          amount[i] = 1;
-        }
-        amount[slot] = ep;
-        active = slot;
-      } else {
-        const u = 2 * count - 1 - slot;
-        for (let i = 0; i < u; i++) {
-          amount[i] = 1;
-        }
-        amount[u] = 1 - ep;
-        active = u;
-      }
-    }
-    return { amount, active };
-  }
-
-  function orbApplyMoves(pt3, moves, sc) {
-    let [x, y, z] = pt3;
-    let inActive = false;
-    for (let i = 0; i < moves.length; i++) {
-      if (sc.amount[i] <= 0) {
-        continue;
-      }
-      const mv = moves[i];
-      const coord = mv.axis === 0 ? x : mv.axis === 1 ? y : z;
-      if (coord < mv.lo || coord >= mv.hi) {
-        continue;
-      }
-      if (i === sc.active) {
-        inActive = true;
-      }
-      const a = mv.ang * sc.amount[i];
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      if (mv.axis === 0) {
-        const y2 = y * ca - z * sa;
-        z = y * sa + z * ca;
-        y = y2;
-      } else if (mv.axis === 1) {
-        const x2 = x * ca + z * sa;
-        z = -x * sa + z * ca;
-        x = x2;
-      } else {
-        const x2 = x * ca - y * sa;
-        y = x * sa + y * ca;
-        x = x2;
-      }
-    }
-    return [x, y, z, inActive];
-  }
-
-  function orbMakeMoves(count) {
-    const moves = [];
-    for (let i = 0; i < count; i++) {
-      const axis = Math.min(2, Math.floor(orbHash(i, 2.3) * 3));
-      const lo = -1 + 0.5 * Math.min(3, Math.floor(orbHash(i, 5.9) * 4));
-      const dir = orbHash(i, 7.7) < 0.5 ? 1 : -1;
-      moves.push({ axis, lo, hi: lo + 0.5, ang: (dir * Math.PI) / 2 });
-    }
-    return moves;
-  }
+  // ----- modes: pure geometry over (size, t, opts) for the two loading states Zia uses
+  // (connecting -> web, searching -> globe; unused modes pruned from the upstream port)
 
   // searching: a scan meridian sweeps a dotted globe
   function orbFrameGlobe(size, t, o) {
@@ -20361,313 +21303,6 @@
           white: (o.inkFar ?? 0.62) - (o.inkSpan ?? 0.54) * depth,
           // (dimBase under 1 fades the un-scanned dots so the meridian reads)
           a: dimBase + (1 - dimBase) * Math.min(1, boost),
-        });
-      }
-    }
-    return orbFinalize(dots, [], o.rMin);
-  }
-
-  // solving: bands scramble in quarter turns, then click back
-  function orbFrameRubik(size, t, o) {
-    const cx = size / 2;
-    const cy = size / 2;
-    const R = (size / 2) * 0.82;
-    const pt = orbProjector(t * 0.55, 0.35 + 0.1 * Math.sin(t * 0.9), cx, cy, R);
-    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
-    const moveCount = o.moveCount ?? 14;
-    const moves = orbMakeMoves(moveCount);
-    const sc = orbSolveCycle(t, moveCount, 0.42, 1.2);
-    const dots = [];
-    const latRings = o.latRings ?? 15;
-    const lonDensity = o.lonDensity ?? 40;
-    for (let li = 0; li <= latRings; li++) {
-      const lat = -Math.PI / 2 + (li / latRings) * Math.PI;
-      const cosLat = Math.cos(lat);
-      const sinLat = Math.sin(lat);
-      const lonCount = Math.max(1, Math.round(Math.abs(cosLat) * lonDensity));
-      for (let lj = 0; lj < lonCount; lj++) {
-        const lon = (lj / lonCount) * 2 * Math.PI;
-        const [x, y, z, inActive] = orbApplyMoves([cosLat * Math.cos(lon), sinLat, cosLat * Math.sin(lon)], moves, sc);
-        const [px, py, zr] = pt(x, y, z);
-        const depth = (zr + 1) / 2;
-        dots.push({
-          x: px,
-          y: py,
-          z: zr,
-          r: ((o.rBase ?? 0.6) + (o.rDepth ?? 1.7) * depth + (inActive ? (o.rActive ?? 0.3) : 0)) * rs,
-          white: (o.inkFar ?? 0.62) - (o.inkSpan ?? 0.54) * depth - (inActive ? 0.14 : 0),
-        });
-      }
-    }
-    return orbFinalize(dots, [], o.rMin);
-  }
-
-  // listening: a waveform rolls through latitude rings
-  function orbFrameWave(size, t, o) {
-    const cx = size / 2;
-    const cy = size / 2;
-    const R = (size / 2) * 0.874;
-    const pt = orbProjector(t * 0.18, 0.38, cx, cy, 1);
-    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
-    const dots = [];
-    const rings = o.rings ?? 15;
-    const lonDensity = o.lonDensity ?? 40;
-    for (let ri = 0; ri <= rings; ri++) {
-      const lat = -Math.PI / 2 + (ri / rings) * Math.PI;
-      const cosLat = Math.cos(lat);
-      const sinLat = Math.sin(lat);
-      const w = 0.62 * Math.sin(t * 2.1 - ri * 0.52) + 0.38 * Math.sin(t * 1.27 + ri * 0.83);
-      const rr = R * (0.88 + 0.105 * w);
-      const lonCount = Math.max(1, Math.round(Math.abs(cosLat) * lonDensity));
-      for (let lj = 0; lj < lonCount; lj++) {
-        const lon = (lj / lonCount) * 2 * Math.PI;
-        const [px, py, z] = pt(cosLat * Math.cos(lon) * rr, sinLat * rr, cosLat * Math.sin(lon) * rr);
-        const depth = (z / R + 1) / 2;
-        const crest = Math.max(0, w);
-        dots.push({
-          x: px,
-          y: py,
-          z,
-          r: ((o.rBase ?? 0.6) + (o.rDepth ?? 1.7) * depth) * (1 + 0.4 * crest) * rs,
-          white: 0.66 - 0.56 * depth - 0.1 * crest,
-        });
-      }
-    }
-    return orbFinalize(dots, [], o.rMin);
-  }
-
-  // shaping: a dotted outline morphs circle, triangle, square
-  function orbSmooth(x) {
-    return x * x * (3 - 2 * x);
-  }
-
-  function orbPolyPath(verts) {
-    const V = verts.length;
-    const L = [];
-    let total = 0;
-    for (let i = 0; i < V; i++) {
-      const a = verts[i];
-      const b = verts[(i + 1) % V];
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      L.push(l);
-      total += l;
-    }
-    return (f) => {
-      let target = f * total;
-      let i = 0;
-      while (target > L[i] && i < V - 1) {
-        target -= L[i];
-        i++;
-      }
-      const a = verts[i];
-      const b = verts[(i + 1) % V];
-      const ff = L[i] ? Math.min(1, target / L[i]) : 0;
-      return [a[0] + (b[0] - a[0]) * ff, a[1] + (b[1] - a[1]) * ff];
-    };
-  }
-
-  const ORB_SHAPES = [
-    (f) => {
-      const a = -Math.PI / 2 + f * 2 * Math.PI;
-      return [Math.cos(a) * 0.24, Math.sin(a) * 0.24];
-    },
-    orbPolyPath([
-      [0, -0.26],
-      [0.24, 0.16],
-      [-0.24, 0.16],
-    ]),
-    orbPolyPath([
-      [0, -0.2],
-      [0.2, -0.2],
-      [0.2, 0.2],
-      [-0.2, 0.2],
-      [-0.2, -0.2],
-    ]),
-  ];
-  const ORB_SHAPE_HOLD = 1.4;
-  const ORB_SHAPE_MORPH = 0.9;
-
-  function orbFrameMorph(size, t, o) {
-    const SEG = ORB_SHAPE_HOLD + ORB_SHAPE_MORPH;
-    const K = ORB_SHAPES.length;
-    const tc = t % (SEG * K);
-    const held = o.shape != null && o.shape >= 0 && o.shape < K ? Math.floor(o.shape) : -1;
-    const k = held >= 0 ? held : Math.floor(tc / SEG);
-    const local = held >= 0 ? t % SEG : tc - k * SEG;
-    const m = held >= 0 ? 0 : local > ORB_SHAPE_HOLD ? orbSmooth((local - ORB_SHAPE_HOLD) / ORB_SHAPE_MORPH) : 0;
-    const sprd = o.spread ?? 1;
-    const pA = ORB_SHAPES[k];
-    const pB = held >= 0 ? pA : ORB_SHAPES[(k + 1) % K];
-    const M = 160;
-    const pts = [];
-    for (let i = 0; i < M; i++) {
-      const f = i / M;
-      const a = pA(f);
-      const b = pB(f);
-      pts.push([(a[0] + (b[0] - a[0]) * m) * sprd, (a[1] + (b[1] - a[1]) * m) * sprd]);
-    }
-    const L = [];
-    let total = 0;
-    for (let i = 0; i < M; i++) {
-      const a = pts[i];
-      const b = pts[(i + 1) % M];
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      L.push(l);
-      total += l;
-    }
-    const n = Math.max(6, Math.round(34 * (o.iconD ?? 1)));
-    const re = (o.rDot ?? 0.021) * 1.35 * sprd;
-    const pulse = 1 + 0.02 * Math.sin(local * 3.1);
-    const dots = [];
-    const c2 = size / 2;
-    let seg = 0;
-    let acc = 0;
-    for (let k2 = 0; k2 < n; k2++) {
-      const target = (k2 / n) * total;
-      while (acc + L[seg] < target && seg < M - 1) {
-        acc += L[seg];
-        seg++;
-      }
-      const a = pts[seg];
-      const b = pts[(seg + 1) % M];
-      const f = L[seg] ? Math.min(1, (target - acc) / L[seg]) : 0;
-      const x = (a[0] + (b[0] - a[0]) * f) * pulse;
-      const y = (a[1] + (b[1] - a[1]) * f) * pulse;
-      dots.push({
-        x: c2 + x * size,
-        y: c2 + y * size,
-        z: 0,
-        r: Math.max(0.35, re * size),
-        white: 0.1,
-      });
-    }
-    return orbFinalize(dots, [], o.rMin);
-  }
-
-  // working: particles on tilted orbits
-  function orbFrameOrbits(size, t, o) {
-    const cx = size / 2;
-    const cy = size / 2;
-    const R = (size / 2) * 0.82;
-    const pt = orbProjector(t * 0.12, 0.3, cx, cy, 1);
-    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
-    const dots = [];
-    const orbitN = o.orbitN ?? 12;
-    const ghostN = o.ghostN ?? 40;
-    const particles = o.particles ?? 3;
-    for (let orb = 0; orb < orbitN; orb++) {
-      const h1 = orbHash(orb, 1.7);
-      const h2 = orbHash(orb, 5.2);
-      const h3 = orbHash(orb, 8.9);
-      const ro = R * (0.45 + 0.52 * h1);
-      const th = h1 * 2 * Math.PI;
-      const phi = Math.acos(2 * h2 - 1);
-      const nx = Math.sin(phi) * Math.cos(th);
-      const ny = Math.cos(phi);
-      const nz = Math.sin(phi) * Math.sin(th);
-      let ux = -ny;
-      let uy = nx;
-      const uz = 0;
-      const ul = Math.max(1e-6, Math.sqrt(ux * ux + uy * uy));
-      ux /= ul;
-      uy /= ul;
-      const vx = ny * uz - nz * uy;
-      const vy = nz * ux - nx * uz;
-      const vz = nx * uy - ny * ux;
-      const speed = (0.25 + 0.55 * h3) * (h3 > 0.5 ? 1 : -1);
-      for (let k = 0; k < ghostN; k++) {
-        const a = (k / ghostN) * 2 * Math.PI;
-        const [px, py, z] = pt(
-          (ux * Math.cos(a) + vx * Math.sin(a)) * ro,
-          (uy * Math.cos(a) + vy * Math.sin(a)) * ro,
-          (uz * Math.cos(a) + vz * Math.sin(a)) * ro,
-        );
-        const depth = (z / ro + 1) / 2;
-        dots.push({
-          x: px,
-          y: py,
-          z,
-          r: (o.ghostR ?? 0.9) * rs,
-          white: 0.72,
-          a: (o.ghostA ?? 0.5) * (0.4 + 0.6 * depth),
-        });
-      }
-      for (let m = 0; m < particles; m++) {
-        const a = t * speed + (m / particles) * 2 * Math.PI + h2 * 6;
-        const [px, py, z] = pt(
-          (ux * Math.cos(a) + vx * Math.sin(a)) * ro,
-          (uy * Math.cos(a) + vy * Math.sin(a)) * ro,
-          (uz * Math.cos(a) + vz * Math.sin(a)) * ro,
-        );
-        const depth = (z / ro + 1) / 2;
-        dots.push({
-          x: px,
-          y: py,
-          z,
-          r: ((o.partR ?? 1.2) + (o.partRDepth ?? 1.6) * depth) * rs,
-          white: 0.3 - 0.22 * depth,
-        });
-      }
-    }
-    return orbFinalize(dots, [], o.rMin);
-  }
-
-  // composing: an undulating multi-band sash; breathing (faceOn): the same
-  // sash turned face-on, undulating in its radius, with no ghost sphere
-  function orbFrameRibbon(size, t, o) {
-    const cx = size / 2;
-    const cy = size / 2;
-    const R = (size / 2) * 0.78;
-    const spin = o.spin ?? 1;
-    const camTilt = 0.3;
-    const pt = orbProjector(t * 0.1 * spin, camTilt, cx, cy, 1);
-    const rs = orbRadiusScale(size, o.rsPow ?? 0.6);
-    const dots = [];
-    const ghostN = o.ghostN ?? 150;
-    for (let i = 0; i < ghostN; i++) {
-      const d = orbFibDir(i, ghostN);
-      const [px, py, z] = pt(d[0] * R, d[1] * R, d[2] * R);
-      const depth = (z / R + 1) / 2;
-      dots.push({ x: px, y: py, z, r: 0.8 * rs, white: 0.78, a: 0.1 + 0.22 * depth });
-    }
-    const ya = t * 0.24 * spin;
-    const ta = o.faceOn ? -camTilt : 0.55 + 0.3 * Math.sin(t * 0.18) * spin;
-    const ux = Math.cos(ya);
-    const uy = 0;
-    const uz = Math.sin(ya);
-    const vx = -uz * Math.sin(ta);
-    const vy = Math.cos(ta);
-    const vz = ux * Math.sin(ta);
-    const nx = uy * vz - uz * vy;
-    const ny = uz * vx - ux * vz;
-    const nz = ux * vy - uy * vx;
-    const wobAmp = 0.23 * (o.wobMul ?? 1);
-    const baseR = o.faceOn ? R / (1 + 0.85 * wobAmp) : R;
-    const baseLanes = o.lanes ?? 5;
-    const segs = o.segs ?? 88;
-    const lanes = Math.max(1, Math.round(baseLanes * (o.bandMul ?? 1)));
-    for (let w = 0; w < lanes; w++) {
-      const laneOff = (w - (lanes - 1) / 2) * 0.075;
-      const edge = Math.abs(w - (lanes - 1) / 2) / Math.max(1, (lanes - 1) / 2);
-      for (let k = 0; k < segs; k++) {
-        const a = (k / segs) * 2 * Math.PI;
-        const wob = (0.16 * Math.sin(a * 3 - t * 1.7 + w * 0.22) + 0.07 * Math.sin(a * 5 + t * 1.1)) * (o.wobMul ?? 1);
-        const radial = o.faceOn ? 1 + wob : 1;
-        const off = o.faceOn ? laneOff : laneOff + wob;
-        const x = ux * Math.cos(a) + vx * Math.sin(a) + nx * off;
-        const y = uy * Math.cos(a) + vy * Math.sin(a) + ny * off;
-        const z = uz * Math.cos(a) + vz * Math.sin(a) + nz * off;
-        const l = Math.sqrt(x * x + y * y + z * z);
-        const rr = baseR * radial;
-        const [px, py, zr] = pt((x / l) * rr, (y / l) * rr, (z / l) * rr);
-        const depth = (zr / R + 1) / 2;
-        dots.push({
-          x: px,
-          y: py,
-          z: zr,
-          r: ((o.rBase ?? 1.1) + (o.rDepth ?? 1.7) * depth) * (1 - 0.25 * edge) * rs,
-          white: 0.52 - 0.44 * depth + 0.18 * edge,
-          a: 0.4 + 0.6 * depth,
         });
       }
     }
@@ -20759,114 +21394,40 @@
   }
 
   const ORB_FRAMES = {
-    orbits: orbFrameOrbits,
     globe: orbFrameGlobe,
-    rubik: orbFrameRubik,
-    wave: orbFrameWave,
     web: orbFrameWeb,
-    braid: orbFrameBraid,
-    ribbon: orbFrameRibbon,
-    // (ring is ribbon's geometry; its faceOn profile flag switches it)
-    ring: orbFrameRibbon,
-    morph: orbFrameMorph,
   };
 
-  // ----- presets: state to mode, base profiles, and the tuned sizes
+  // ----- presets: state to mode, base profiles, and the 20px tuning used for tabs
   const ORB_STATE_MODE = {
-    working: "orbits",
+    working: "web",
     searching: "globe",
-    solving: "rubik",
-    listening: "wave",
     connecting: "web",
-    weaving: "braid",
-    composing: "ribbon",
-    breathing: "ring",
-    shaping: "morph",
   };
-  const ORB_STATES = Object.keys(ORB_STATE_MODE);
 
   const ORB_LABELS = {
     working: "Working…",
     searching: "Searching…",
-    solving: "Solving…",
-    listening: "Listening…",
     connecting: "Connecting…",
-    weaving: "Weaving…",
-    composing: "Composing…",
-    breathing: "Thinking…",
-    shaping: "Shaping…",
   };
 
   const ORB_BASE_PROFILES = {
     globe: { latRings: 17, lonDensity: 44, rBase: 0.6, rDepth: 1.7, rBoost: 1, inkFar: 0.62, inkSpan: 0.54, rsPow: 0.6, rMin: 0.3 },
-    orbits: { orbitN: 12, ghostN: 40, ghostR: 0.9, ghostA: 0.5, particles: 3, partR: 1.2, partRDepth: 1.6, rsPow: 0.6, rMin: 0.3 },
-    rubik: { latRings: 15, lonDensity: 40, moveCount: 14, rBase: 0.6, rDepth: 1.7, rActive: 0.3, inkFar: 0.62, inkSpan: 0.54, rsPow: 0.6, rMin: 0.3 },
-    wave: { rings: 15, lonDensity: 40, rBase: 0.6, rDepth: 1.7, rsPow: 0.6, rMin: 0.3 },
     web: { nodeN: 30, thr: 0.72, signals: 5, nodeR: 1.4, nodeRDepth: 1.8, lineW: 0.8, rsPow: 0.6, rMin: 0.3 },
-    braid: { strandN: 52, turns: 3, ghostN: 150, rBase: 1.2, rDepth: 1.8, rsPow: 0.6, rMin: 0.3 },
-    ribbon: { lanes: 5, segs: 88, ghostN: 150, rBase: 1.1, rDepth: 1.7, rsPow: 0.6, rMin: 0.3 },
-    ring: { lanes: 5, segs: 88, ghostN: 0, faceOn: 1, rBase: 1.1, rDepth: 1.7, rsPow: 0.6, rMin: 0.3 },
-    morph: { rDot: 0.021, iconD: 1, rMin: 0.25 },
   };
 
-  // per mode and size: speed, a dot-count multiplier, a dot-size multiplier
-  // and extra opts. 64 and 20 are hand-tuned; 32 is interpolated from them
-  // in log space (orbPreset does the same for other sizes between).
   const ORB_PRESETS = {
-    orbits: {
-      64: { speed: 1.885, count: 1, size: 1 },
-      32: { speed: 2.9072, count: 0.4251, size: 1.6849 },
-      20: { speed: 3.9, count: 0.238, size: 2.4 },
-    },
     globe: {
-      64: { speed: 2.015, count: 0.42, size: 1.15, extra: { scanMul: 4.08, dimBase: 0.45 } },
-      32: { speed: 2.3803, count: 0.1839, size: 1.4769, extra: { scanMul: 4.2301, dimBase: 0.45 } },
       20: { speed: 2.665, count: 0.105, size: 1.75, extra: { scanMul: 4.335, dimBase: 0.45 } },
     },
-    rubik: {
-      64: { speed: 1.82, count: 0.35, size: 1.05 },
-      32: { speed: 1.8964, count: 0.1537, size: 1.4951 },
-      20: { speed: 1.95, count: 0.088, size: 1.9 },
-    },
-    wave: {
-      64: { speed: 4.388, count: 0.341, size: 1 },
-      32: { speed: 4.1512, count: 0.169, size: 1.3232 },
-      20: { speed: 3.998, count: 0.105, size: 1.6 },
-    },
     web: {
-      64: { speed: 3.315, count: 1.35, size: 0.95 },
-      32: { speed: 5.0104, count: 0.4942, size: 1.2571 },
       20: { speed: 6.63, count: 0.25, size: 1.52 },
-    },
-    braid: {
-      64: { speed: 1.625, count: 0.5, size: 1 },
-      32: { speed: 2.2234, count: 0.2056, size: 1.2011 },
-      20: { speed: 2.75, count: 0.1125, size: 1.36 },
-    },
-    ribbon: {
-      64: { speed: 2.34, count: 0.25, size: 0.85, extra: { spin: 0, bandMul: 3.9, wobMul: 1 } },
-      32: { speed: 2.7776, count: 0.0969, size: 0.9766, extra: { spin: 0, bandMul: 4.49, wobMul: 1 } },
-      20: { speed: 3.12, count: 0.051, size: 1.073, extra: { spin: 0, bandMul: 4.94, wobMul: 1 } },
-    },
-    ring: {
-      64: { speed: 3.24, count: 0.25, size: 0.956, extra: { spin: 0, bandMul: 3.627, wobMul: 0.368 } },
-      32: { speed: 3.5517, count: 0.0678, size: 1.31, extra: { spin: 0, bandMul: 3.8265, wobMul: 0.4751 } },
-      20: { speed: 3.78, count: 0.028, size: 1.622, extra: { spin: 0, bandMul: 3.968, wobMul: 0.565 } },
-    },
-    morph: {
-      64: { speed: 2.405, count: 0.702, size: 0.395, extra: { spread: 1.45 } },
-      32: { speed: 2.2057, count: 0.5937, size: 0.6916, extra: { spread: 1.45 } },
-      20: { speed: 2.08, count: 0.53, size: 1.011, extra: { spread: 1.45 } },
     },
   };
 
-  const ORB_COUNT_PAIRS = [
-    ["latRings", "lonDensity"],
-    ["rings", "lonDensity"],
-    ["lanes", "segs"],
-  ];
-  const ORB_COUNT_KEYS = ["orbitN", "ghostN", "nodeN", "strandN", "signals"];
-  const ORB_RADIUS_KEYS = ["rBase", "rDepth", "rActive", "rDot", "ghostR", "partR", "partRDepth", "nodeR", "nodeRDepth"];
+  const ORB_COUNT_PAIRS = [["latRings", "lonDensity"]];
+  const ORB_COUNT_KEYS = ["nodeN", "signals"];
+  const ORB_RADIUS_KEYS = ["rBase", "rDepth", "nodeR", "nodeRDepth"];
 
   // grid pairs scale by the square root so their product tracks the scale
   function orbScaleCounts(opts, scale) {
@@ -20887,9 +21448,6 @@
         out[k] = Math.max(1, Math.round(v * scale));
       }
     }
-    if (out.iconD != null) {
-      out.iconD = Math.max(0.02, out.iconD * scale);
-    }
     return out;
   }
 
@@ -20904,32 +21462,8 @@
     return out;
   }
 
-  // the tuned preset for a size: 64, 32 and 20 as shipped, others between
-  // 20 and 64 interpolated in log space as the package made its 32 (those
-  // knobs are ratios), 20's tuning below 20 and 64's above 64
-  function orbPreset(mode, size) {
-    const table = ORB_PRESETS[mode];
-    if (table[size]) {
-      return table[size];
-    }
-    if (size <= 20) {
-      return table[20];
-    }
-    if (size >= 64) {
-      return table[64];
-    }
-    const f = Math.log(size / 64) / Math.log(20 / 64);
-    const mix = (a, b) => (a > 0 && b > 0 ? Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * f) : a + (b - a) * f);
-    const big = table[64];
-    const small = table[20];
-    const preset = { speed: mix(big.speed, small.speed), count: mix(big.count, small.count), size: mix(big.size, small.size) };
-    if (big.extra) {
-      preset.extra = {};
-      for (const key of Object.keys(big.extra)) {
-        preset.extra[key] = mix(big.extra[key], small.extra[key]);
-      }
-    }
-    return preset;
+  function orbPreset(mode) {
+    return ORB_PRESETS[mode][20];
   }
 
   const orbResolvedCache = new Map();
@@ -20971,11 +21505,23 @@
   const ORB_MIN_DEVICE_R = 0.5;
   const orbLive = new Set();
   const orbByCanvas = new WeakMap();
-  let orbLoop = 0;
+  let orbTimer = 0;
+  let orbRaf = 0;
   let orbHooked = false;
   let orbReduceQuery = null;
   let orbDarkQuery = null;
   let orbSeen = null;
+
+  function orbStop() {
+    if (orbTimer) {
+      clearTimeout(orbTimer);
+      orbTimer = 0;
+    }
+    if (orbRaf) {
+      cancelAnimationFrame(orbRaf);
+      orbRaf = 0;
+    }
+  }
 
   function orbStill() {
     return !!orbReduceQuery?.matches;
@@ -21005,6 +21551,17 @@
       orbWatchDpr();
     }
     document.addEventListener("visibilitychange", orbWake);
+    window.addEventListener("focus", orbWake);
+    window.addEventListener("blur", orbStop);
+    window.addEventListener("unload", () => {
+      orbStop();
+      orbSeen?.disconnect();
+      document.removeEventListener("visibilitychange", orbWake);
+      window.removeEventListener("focus", orbWake);
+      window.removeEventListener("blur", orbStop);
+      orbReduceQuery?.removeEventListener("change", orbRedrawAll);
+      orbDarkQuery?.removeEventListener("change", orbRedrawAll);
+    }, { once: true });
     // (orbs scrolled or folded out of view rest, as in the package)
     if (typeof IntersectionObserver === "function") {
       orbSeen = new IntersectionObserver((entries) => {
@@ -21047,21 +21604,26 @@
 
   // start the loop if something on screen needs it
   function orbWake() {
-    if (orbLoop || document.hidden || orbStill()) {
+    if (document.hidden || !document.hasFocus() || orbStill()) {
+      orbStop();
+      return;
+    }
+    if (orbTimer || orbRaf) {
       return;
     }
     for (const orb of orbLive) {
       if (orb.visible || !orb.canvas.isConnected) {
-        orbLoop = requestAnimationFrame(orbTick);
+        orbRaf = requestAnimationFrame(orbTick);
         return;
       }
     }
   }
 
   function orbTick(now) {
-    orbLoop = 0;
+    orbRaf = 0;
     orbLast = now;
-    if (document.hidden || orbStill()) {
+    if (document.hidden || !document.hasFocus() || orbStill()) {
+      orbStop();
       return;
     }
     // (orbs in the same state and size share one frame, and with the same
@@ -21082,6 +21644,8 @@
     }
     if (drawing) {
       orbNext();
+    } else if (!orbLive.size) {
+      orbStop();
     }
   }
 
@@ -21092,8 +21656,9 @@
   const ORB_FRAME_MS = 1000 / 30;
   let orbLast = 0;
   function orbNext() {
-    orbLoop = setTimeout(() => {
-      orbLoop = requestAnimationFrame(orbTick);
+    orbTimer = setTimeout(() => {
+      orbTimer = 0;
+      orbRaf = requestAnimationFrame(orbTick);
     }, Math.max(0, ORB_FRAME_MS - (performance.now() - orbLast) - 4));
   }
 
@@ -21136,6 +21701,9 @@
     orbSeen?.unobserve(orb.canvas);
     orb.live = false;
     orb.dropped = true;
+    if (!orbLive.size) {
+      orbStop();
+    }
   }
 
   // (re)join the loop and draw now, as the package does on every change
@@ -21259,21 +21827,18 @@
         drop(tab);
         return;
       }
+      const icon = [...stack.querySelectorAll(":scope > :is(.tab-icon-image, .tab-throbber, .tab-icon-pending)")]
+        .map((el) => el.getBoundingClientRect())
+        .find((box) => box.width > 0 && box.height > 0);
+      const stackBox = icon ? stack.getBoundingClientRect() : null;
       const canvas = document.createElementNS(XHTML_NS, "canvas");
       canvas.className = "zia-orb";
       // (the tab's own name says what's loading)
       canvas.setAttribute("aria-hidden", "true");
-      stack.append(canvas);
-      // centred on the tab's own icon (its spinner, while loading), which sits in a
-      // wider box with uneven margins: centred in the box, or at its start, the orb
-      // sat a few pixels right, then left, of the icons in the other tabs
-      const icon = [...stack.querySelectorAll(":scope > :is(.tab-icon-image, .tab-throbber, .tab-icon-pending)")]
-        .map((el) => el.getBoundingClientRect())
-        .find((box) => box.width > 0 && box.height > 0);
-      if (icon) {
-        const own = canvas.getBoundingClientRect();
-        canvas.style.translate = `${icon.left + icon.width / 2 - (own.left + own.width / 2)}px ${icon.top + icon.height / 2 - (own.top + own.height / 2)}px`;
+      if (icon && stackBox) {
+        canvas.style.translate = `${icon.left + icon.width / 2 - (stackBox.left + stackBox.width / 2)}px ${icon.top + icon.height / 2 - (stackBox.top + stackBox.height / 2)}px`;
       }
+      stack.append(canvas);
       entry.orb = ziaOrb(canvas, { state: stateFor(tab), size: 16, dark: dark() });
       tab.setAttribute("zia-orb", "true");
     };
@@ -21307,11 +21872,18 @@
     });
     gBrowser.tabContainer.addEventListener("TabClose", (event) => drop(event.target));
     watchPrefs(ULTRA_PREF, syncAll);
-    new MutationObserver(() => {
+    const themeObserver = new MutationObserver(() => {
       for (const entry of orbs.values()) {
         entry.orb?.setDark(dark());
       }
-    }).observe(root, { attributes: true, attributeFilter: ["zia-light"] });
+    });
+    themeObserver.observe(root, { attributes: true, attributeFilter: ["zia-light"] });
+    window.addEventListener("unload", () => {
+      themeObserver.disconnect();
+      for (const tab of [...orbs.keys()]) {
+        drop(tab);
+      }
+    }, { once: true });
     syncAll();
   }
 
@@ -21319,6 +21891,7 @@
   // first and as bright as a glow wants them; null for a grey picture (the glow
   // keeps its own colours)
   const ultraArtPalettes = new Map();
+  const ULTRA_PALETTE_MAX = 50;
 
   async function readArtPalette(url) {
     const data = await readPixels(url, 32);
@@ -21408,11 +21981,25 @@
         return;
       }
       card.__ziaGlowArt = url;
-      if (!ultraArtPalettes.has(url)) {
-        ultraArtPalettes.set(url, url ? await readArtPalette(url) : null);
+      const cacheable = url && (!url.startsWith("data:") || url.length <= 8192);
+      if (cacheable && ultraArtPalettes.has(url)) {
+        const hit = ultraArtPalettes.get(url);
+        ultraArtPalettes.delete(url);
+        ultraArtPalettes.set(url, hit);
+        if (card.__ziaGlowArt === url && glows.get(card) === glow) {
+          glow.setColors(hit);
+        }
+        return;
+      }
+      const palette = url ? await readArtPalette(url) : null;
+      if (cacheable) {
+        ultraArtPalettes.set(url, palette);
+        while (ultraArtPalettes.size > ULTRA_PALETTE_MAX) {
+          ultraArtPalettes.delete(ultraArtPalettes.keys().next().value);
+        }
       }
       if (card.__ziaGlowArt === url && glows.get(card) === glow) {
-        glow.setColors(ultraArtPalettes.get(url));
+        glow.setColors(palette);
       }
     };
 
@@ -21421,16 +22008,20 @@
       const seen = new Set();
       for (const card of on ? cards() : []) {
         seen.add(card);
+        const active = card.classList.contains("playing") && card.matches(":hover");
         let glow = glows.get(card);
         if (!glow) {
-          // (the card's squircle, as Zia sets it: it's what the glow is cut to)
+          // Lazy-init only on first active hover while playing
+          if (!active) {
+            continue;
+          }
           const cornerShape = getComputedStyle(card).getPropertyValue("--zia-squircle").trim();
           glow = ziaGlow(card, { dark: dark(), cornerShape });
           glows.set(card, glow);
           card.__ziaGlowArt = undefined;
         }
         tint(card, glow).catch((err) => noteError("ultra: glow colours", err));
-        glow.setPlaying(card.classList.contains("playing") && card.matches(":hover"));
+        glow.setPlaying(active);
       }
       for (const [card, glow] of glows) {
         if (!seen.has(card)) {
@@ -21520,27 +22111,65 @@
 
   function watchUltraEssentialDrift() {
     const drifting = new Map();
+    const visibleBackgrounds = new Set();
     let ticker = 0;
-    const tick = () => {
-      if (!drifting.size) {
+    const stopTicker = () => {
+      if (ticker) {
         clearInterval(ticker);
         ticker = 0;
+      }
+    };
+    const isFullscreen = () => !!(document.fullscreenElement || window.fullScreen || root.hasAttribute("inDOMFullscreen"));
+    const syncTicker = () => {
+      if (!drifting.size || document.hidden || !document.hasFocus() || isFullscreen() || !visibleBackgrounds.size) {
+        stopTicker();
         return;
       }
-      if (document.hidden) {
+      if (!ticker) {
+        ticker = setInterval(tick, 1000 / DRIFT_FPS);
+      }
+    };
+    const io = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              visibleBackgrounds.add(entry.target);
+            } else {
+              visibleBackgrounds.delete(entry.target);
+            }
+          }
+          syncTicker();
+        })
+      : null;
+    const tick = () => {
+      if (!drifting.size || document.hidden || !document.hasFocus() || isFullscreen() || !visibleBackgrounds.size) {
+        stopTicker();
         return;
       }
       const now = document.timeline.currentTime;
-      for (const animations of drifting.values()) {
+      for (const [background, animations] of drifting) {
+        if (!background.isConnected) {
+          halt(background);
+          continue;
+        }
+        if (!visibleBackgrounds.has(background)) {
+          continue;
+        }
         for (const animation of animations) {
           animation.currentTime = now;
         }
+      }
+      if (!drifting.size) {
+        stopTicker();
       }
     };
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     const wanted = () => ultraOn() && Services.prefs.getBoolPref("zen.theme.essentials-favicon-bg", false) && !still.matches;
     const stop = () => {
-      for (const animations of drifting.values()) {
+      stopTicker();
+      for (const [background, animations] of drifting) {
+        io?.unobserve(background);
+        visibleBackgrounds.delete(background);
         for (const animation of animations) {
           animation.cancel();
         }
@@ -21549,10 +22178,16 @@
     };
     const backgroundOf = (tab) => tab.querySelector(":scope > .tab-stack > .tab-background");
     const halt = (background) => {
+      if (!background) {
+        return;
+      }
+      io?.unobserve(background);
+      visibleBackgrounds.delete(background);
       for (const animation of drifting.get(background) || []) {
         animation.cancel();
       }
       drifting.delete(background);
+      syncTicker();
     };
     const start = (tab) => {
       const background = backgroundOf(tab);
@@ -21571,7 +22206,11 @@
           return animation;
         })
       );
-      ticker ||= setInterval(tick, 1000 / DRIFT_FPS);
+      if (io) {
+        io.observe(background);
+      }
+      visibleBackgrounds.add(background);
+      syncTicker();
     };
     const sync = () => {
       stop();
@@ -21586,7 +22225,7 @@
     // taken out of the essentials while open, the drift stops: the same layer is then
     // the fine edge round its tile, or round the tab it's become, which drifted, swelled
     // and turned out of it, as two lines going round, #548)
-    new MutationObserver((records) => {
+    const mo = new MutationObserver((records) => {
       if (!wanted()) {
         return;
       }
@@ -21598,15 +22237,31 @@
           halt(background);
         }
       }
-      for (const [background, animations] of drifting) {
+      for (const [background] of [...drifting]) {
         if (!background.isConnected) {
-          animations.forEach((animation) => animation.cancel());
-          drifting.delete(background);
+          halt(background);
         }
       }
-    }).observe(gNavToolbox, { subtree: true, attributes: true, attributeFilter: ["visuallyselected", "zen-essential"] });
+    });
+    mo.observe(gNavToolbox, { subtree: true, attributes: true, attributeFilter: ["visuallyselected", "zen-essential"] });
+    document.addEventListener("visibilitychange", syncTicker);
+    window.addEventListener("focus", syncTicker);
+    window.addEventListener("blur", stopTicker);
+    document.addEventListener("fullscreenchange", syncTicker);
+    window.addEventListener("fullscreen", syncTicker);
     watchPrefs([ULTRA_PREF, "zen.theme.essentials-favicon-bg"], sync);
     still.addEventListener("change", sync);
+    window.addEventListener("unload", () => {
+      stop();
+      io?.disconnect();
+      mo.disconnect();
+      document.removeEventListener("visibilitychange", syncTicker);
+      window.removeEventListener("focus", syncTicker);
+      window.removeEventListener("blur", stopTicker);
+      document.removeEventListener("fullscreenchange", syncTicker);
+      window.removeEventListener("fullscreen", syncTicker);
+      still.removeEventListener("change", sync);
+    }, { once: true });
     sync();
   }
 
@@ -21783,12 +22438,6 @@ const ZIA_GLOW_STILL = { gather: 0, offset: 0, stretch: 0, heldLevel: 0, cornerF
 const ziaGlowLive = new Set(); // instances the loop draws
 const ziaGlowAll = new Set(); // every instance not destroyed, for media-query changes
 let ziaGlowRaf = null;
-let ziaGlowLastFrame = 0;
-let ziaGlowPrevTs = 0;
-let ziaGlowHalfRate = false;
-let ziaGlowSkip = false;
-let ziaGlowSlowSince = 0;
-let ziaGlowProbeAt = 0;
 let ziaGlowMotionQuery = null;
 let ziaGlowListening = false;
 let ziaGlowCount = 0;
@@ -22011,6 +22660,8 @@ function ziaGlowListen() {
       ziaGlowStart();
     }
   });
+  window.addEventListener("blur", ziaGlowStop);
+  window.addEventListener("focus", ziaGlowStart);
 }
 
 // Per theme and scale: the CSS the layers paint with. Everything that moves is a
@@ -22231,6 +22882,8 @@ function ziaGlowFilterRegion(g, pts, h) {
 }
 
 // The band canvas: a soft halo and four chromatic fringes along the line.
+// Unblurred fringes are batched onto a 1x offscreen scratch canvas, then
+// composited with a single blur pass instead of 17 blurred strokes per frame.
 function ziaGlowDrawBand(g, e, pts, w, h) {
   const { canvas, ctx, cfg } = g;
   if (!ctx) {
@@ -22272,37 +22925,66 @@ function ziaGlowDrawBand(g, e, pts, w, h) {
   const x0 = pts[0][0];
   const x1 = pts[pts.length - 1][0];
   const k = cfg.bandTail > 0 ? 0.015 : 0.18;
-  const paint = (rgb, a) => {
-    const grad = ctx.createLinearGradient(x0, 0, x1, 0);
+  const makeGrad = (targetCtx, rgb) => {
+    const grad = targetCtx.createLinearGradient(x0, 0, x1, 0);
     grad.addColorStop(0, `rgba(${rgb}, 0)`);
-    grad.addColorStop(k, `rgba(${rgb}, ${a.toFixed(3)})`);
-    grad.addColorStop(1 - k, `rgba(${rgb}, ${a.toFixed(3)})`);
+    grad.addColorStop(k, `rgba(${rgb}, 1)`);
+    grad.addColorStop(1 - k, `rgba(${rgb}, 1)`);
     grad.addColorStop(1, `rgba(${rgb}, 0)`);
     return grad;
   };
-  const trace = (ox, oy) => {
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0] + ox, pts[0][1] + oy);
+  const trace = (targetCtx, ox, oy) => {
+    targetCtx.beginPath();
+    targetCtx.moveTo(pts[0][0] + ox, pts[0][1] + oy);
     for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i][0] + ox, pts[i][1] + oy);
+      targetCtx.lineTo(pts[i][0] + ox, pts[i][1] + oy);
     }
   };
+  const sw = Math.max(1, Math.round(w));
+  const sh = Math.max(1, Math.round(h));
+  if (!g.bandScratch) {
+    g.bandScratch = canvas.ownerDocument.createElementNS(ZIA_GLOW_XHTML, "canvas");
+    g.bandScratchCtx = g.bandScratch.getContext("2d");
+  }
+  const sc = g.bandScratch;
+  const sctx = g.bandScratchCtx;
+  if (sc.width !== sw || sc.height !== sh) {
+    sc.width = sw;
+    sc.height = sh;
+  }
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = alpha * 0.3;
   ctx.filter = `blur(${(blur * 3).toFixed(1)}px)`;
-  ctx.strokeStyle = paint(colors.core, alpha * 0.3);
+  ctx.strokeStyle = makeGrad(ctx, colors.core);
   ctx.lineWidth = line * 2.2;
-  trace(0, 0);
+  trace(ctx, 0, 0);
   ctx.stroke();
-  ctx.filter = `blur(${blur.toFixed(1)}px)`;
-  for (const f of fringes) {
-    for (const [lw, la] of passes) {
-      ctx.strokeStyle = paint(f.rgb, alpha * f.a * la);
-      ctx.lineWidth = Math.max(0.6, line * lw);
-      trace(f.ox, f.oy);
-      ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  if (sctx) {
+    sctx.clearRect(0, 0, sw, sh);
+    sctx.lineCap = "round";
+    sctx.lineJoin = "round";
+    const grads = new Map();
+    for (const f of fringes) {
+      let grad = grads.get(f.rgb);
+      if (!grad) {
+        grad = makeGrad(sctx, f.rgb);
+        grads.set(f.rgb, grad);
+      }
+      sctx.strokeStyle = grad;
+      trace(sctx, f.ox, f.oy);
+      for (const [lw, la] of passes) {
+        sctx.globalAlpha = alpha * f.a * la;
+        sctx.lineWidth = Math.max(0.6, line * lw);
+        sctx.stroke();
+      }
     }
+    sctx.globalAlpha = 1;
+    ctx.filter = `blur(${blur.toFixed(1)}px)`;
+    ctx.drawImage(sc, 0, 0, w, h);
   }
   ctx.filter = "none";
 }
@@ -22324,11 +23006,13 @@ function ziaGlowMotionOf(g) {
 // One frame of one instance: level -> envelope -> geometry -> custom properties.
 function ziaGlowStep(g, ts, reduced) {
   const root = g.root;
-  const w = root.clientWidth;
-  const h = root.clientHeight;
+  const w = g.w || root.clientWidth;
+  const h = g.h || root.clientHeight;
   if (!w || !h) {
     return false;
   }
+  g.w = w;
+  g.h = h;
   const scale = ziaGlowScaleFor(w);
   if (g.dirty || scale !== g.cfg?.scale) {
     ziaGlowBuild(g, scale);
@@ -22431,40 +23115,23 @@ function ziaGlowStep(g, ts, reduced) {
   return true;
 }
 
-// The shared loop: capped at ~60 fps, every other frame on a device that cannot hold
-// 60 (probing full rate again after 4s), stopped when nothing is left to draw.
+// The shared loop: throttled at 30 fps via setTimeout -> rAF, stopped when
+// nothing is left to draw or window is hidden/unfocused.
+const ZIA_GLOW_FRAME_MS = 1000 / 30;
+let ziaGlowTimer = 0;
+
 function ziaGlowFrame(ts) {
-  ziaGlowRaf = requestAnimationFrame(ziaGlowFrame);
-  const gap = ziaGlowPrevTs ? ts - ziaGlowPrevTs : 0;
-  ziaGlowPrevTs = ts;
-  if (ziaGlowHalfRate) {
-    ziaGlowSkip = !ziaGlowSkip;
-    if (ziaGlowSkip) {
-      return;
-    }
-    if (ts >= ziaGlowProbeAt) {
-      ziaGlowHalfRate = false;
-      ziaGlowSlowSince = 0;
-    }
-  } else if (gap > 22) {
-    if (!ziaGlowSlowSince) {
-      ziaGlowSlowSince = ts;
-    } else if (ts - ziaGlowSlowSince > 500) {
-      ziaGlowHalfRate = true;
-      ziaGlowSkip = false;
-      ziaGlowProbeAt = ts + 4000;
-    }
-  } else {
-    ziaGlowSlowSince = 0;
-  }
-  if (ts - ziaGlowLastFrame < 1000 / 60 - 2) {
+  ziaGlowRaf = null;
+  if (document.hidden || !document.hasFocus()) {
+    ziaGlowStop();
     return;
   }
-  ziaGlowLastFrame = ts;
 
   const reduced = ziaGlowReducedMotion();
   for (const g of ziaGlowLive) {
     if (!g.root.isConnected) {
+      g.io?.disconnect();
+      g.ro?.disconnect();
       ziaGlowLive.delete(g);
       ziaGlowAll.delete(g);
       continue;
@@ -22477,30 +23144,44 @@ function ziaGlowFrame(ts) {
       g.offAt ||= ts;
       // keep following the settling level while the CSS fade-out runs
       if (reduced || ts - g.offAt > ZIA_GLOW_FADE_OUT_MS) {
+        g.canvas.width = 0;
+        g.canvas.height = 0;
+        if (g.bandScratch) {
+          g.bandScratch.width = 0;
+          g.bandScratch.height = 0;
+        }
         ziaGlowLive.delete(g);
         continue;
       }
     }
     const drawn = ziaGlowStep(g, ts, reduced);
-    if (reduced && drawn) {
-      ziaGlowLive.delete(g); // nothing moves under reduced motion: one still frame
+    if (!drawn || reduced) {
+      ziaGlowLive.delete(g);
     }
   }
   if (!ziaGlowLive.size) {
     ziaGlowStop();
+    return;
   }
+  ziaGlowTimer = setTimeout(() => {
+    ziaGlowTimer = 0;
+    if (ziaGlowLive.size && !document.hidden && document.hasFocus()) {
+      ziaGlowRaf = requestAnimationFrame(ziaGlowFrame);
+    }
+  }, ZIA_GLOW_FRAME_MS);
 }
 
 function ziaGlowStart() {
-  if (ziaGlowRaf == null && ziaGlowLive.size && !document.hidden) {
-    ziaGlowLastFrame = 0;
-    ziaGlowPrevTs = 0;
-    ziaGlowSlowSince = 0;
+  if (ziaGlowRaf == null && !ziaGlowTimer && ziaGlowLive.size && !document.hidden && document.hasFocus()) {
     ziaGlowRaf = requestAnimationFrame(ziaGlowFrame);
   }
 }
 
 function ziaGlowStop() {
+  if (ziaGlowTimer) {
+    clearTimeout(ziaGlowTimer);
+    ziaGlowTimer = 0;
+  }
   if (ziaGlowRaf != null) {
     cancelAnimationFrame(ziaGlowRaf);
     ziaGlowRaf = null;
@@ -22602,6 +23283,10 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     bloomWarp,
     canvas,
     ctx: canvas.getContext("2d"),
+    bandScratch: null,
+    bandScratchCtx: null,
+    w: 0,
+    h: 0,
     coreFill,
     filter,
     turbulence,
@@ -22636,13 +23321,18 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
           ziaGlowWake(g);
         }
       },
-      { rootMargin: "256px" }
+      { rootMargin: "0px" }
     );
     g.io.observe(root);
   }
-  // A still frame (reduced motion) is redrawn when the card is resized.
+  // Cache dimensions to avoid per-frame layout reads; redraw still frames on resize.
   if (typeof ResizeObserver === "function") {
-    g.ro = new ResizeObserver(() => {
+    g.ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) {
+        g.w = rect.width;
+        g.h = rect.height;
+      }
       if (g.playing && ziaGlowReducedMotion()) {
         ziaGlowWake(g);
       }
@@ -22896,13 +23586,18 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   // settings can be dropped at release time.
   const NEW_SEEN_PREF = "zia.settings.seen-new";
   function newSettings(list) {
-    const minor = (version) => Number(version.split(".")[1]);
+    const parseVer = (version) => version.split(".").map((part) => parseInt(part, 10) || 0);
     const stamped = list.filter((entry) => entry.since && entry.type !== "separator");
-    const newest = Math.max(0, ...stamped.map((entry) => minor(entry.since)));
+    const versions = [...new Set(stamped.map((entry) => entry.since))].sort((a, b) => {
+      const pa = parseVer(a);
+      const pb = parseVer(b);
+      return (pb[0] - pa[0]) || (pb[1] - pa[1]) || ((pb[2] || 0) - (pa[2] || 0));
+    });
+    const recent = new Set(versions.slice(0, 3));
     const seen = Services.prefs.getStringPref(NEW_SEEN_PREF, "").split(",");
     const fresh = new Set();
     for (const entry of stamped) {
-      if (newest - minor(entry.since) < 3 && !seen.includes(entry.property)) {
+      if (recent.has(entry.since) && !seen.includes(entry.property)) {
         fresh.add(entry.property);
       }
     }
@@ -23202,6 +23897,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       }
       overlay.setAttribute("closing", "");
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("unload", close);
       lit.disconnect();
       spotted.disconnect();
       if (seenNow.size) {
@@ -23269,11 +23965,15 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   // Nothing is sent, no ID and no settings; all that's kept is the day it last counted, here.
   // A daily Action (install-count.yml) writes the total down, so a day's rise is about how many
   // installs were in use that day.
-  const INSTALL_COUNT_URL = "https://github.com/z1n-k/zia/releases/download/install-count/ping.txt";
+  const INSTALL_COUNT_URL = "https://github.com/BoluxByte/zia/releases/download/install-count/ping.txt";
   const INSTALL_COUNT_DAY = "zia.install-count.day";
 
   function countInstallToday() {
-    if (!Services.prefs.getBoolPref("zia.install-count", true) || window.PrivateBrowsingUtils?.isWindowPrivate(window)) {
+    if (
+      !Services.prefs.getBoolPref("zia.install-count", false) ||
+      !Services.prefs.getBoolPref("datareporting.healthreport.uploadEnabled", true) ||
+      window.PrivateBrowsingUtils?.isWindowPrivate(window)
+    ) {
       return;
     }
     const today = new Date().toISOString().slice(0, 10);
@@ -23295,8 +23995,25 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
 
   // a minute after the window opens, and every few hours for a window left open for days
   function watchInstallCount() {
-    setTimeout(countInstallToday, 60 * 1000);
-    setInterval(countInstallToday, 4 * 60 * 60 * 1000);
+    let initialTimer = 0;
+    let repeatTimer = 0;
+    const stop = () => {
+      clearTimeout(initialTimer);
+      clearInterval(repeatTimer);
+      initialTimer = 0;
+      repeatTimer = 0;
+    };
+    const sync = () => {
+      stop();
+      if (!Services.prefs.getBoolPref("zia.install-count", false)) {
+        return;
+      }
+      initialTimer = setTimeout(countInstallToday, 60 * 1000);
+      repeatTimer = setInterval(countInstallToday, 4 * 60 * 60 * 1000);
+    };
+    watchPrefs("zia.install-count", sync);
+    window.addEventListener("unload", stop, { once: true });
+    sync();
   }
   // ---------- Links in Glance (zia.glance.links, #592): with it on, a plain click on a link
   // opens it in Glance, every link or only those to another site, and Shift+click opens it in
@@ -23319,18 +24036,35 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         }
         const principal = browser.contentPrincipal;
         Services.scriptSecurityManager.checkLoadURIWithPrincipal(principal, uri, Ci.nsIScriptSecurityManager.STANDARD);
+        const referrerInfo = Cc["@mozilla.org/referrer-info;1"].createInstance(Ci.nsIReferrerInfo);
+        referrerInfo.init(Ci.nsIReferrerInfo.STRICT_ORIGIN_WHEN_CROSS_ORIGIN, true, browser.currentURI);
+        const userContextId = Number(browser.getAttribute("usercontextid")) || 0;
         if (data.tab) {
-          const referrerInfo = Cc["@mozilla.org/referrer-info;1"].createInstance(Ci.nsIReferrerInfo);
-          referrerInfo.init(Ci.nsIReferrerInfo.STRICT_ORIGIN_WHEN_CROSS_ORIGIN, true, browser.currentURI);
           openLinkIn(uri.spec, "tab", {
             triggeringPrincipal: principal,
             referrerInfo,
             relatedToCurrent: true,
             inBackground: false,
-            userContextId: Number(browser.getAttribute("usercontextid")) || 0,
+            userContextId,
           });
         } else {
-          window.gZenGlanceManager?.openGlance({ url: uri.spec, triggeringPrincipal: principal });
+          // Enforce Glance-from-Glance and same-site checks on the parent side too
+          const hostTab = gBrowser.getTabForBrowser?.(browser);
+          if (hostTab?.hasAttribute?.("zen-glance-tab") || browser.closest?.(".tabbrowser-tab[zen-glance-tab]")) {
+            return;
+          }
+          if (mode === "other" && browser.currentURI) {
+            try {
+              if (Services.eTLD.getBaseDomain(uri) === Services.eTLD.getBaseDomain(browser.currentURI)) {
+                return;
+              }
+            } catch (err) {
+              if (uri.asciiHost && uri.asciiHost === browser.currentURI.asciiHost) {
+                return;
+              }
+            }
+          }
+          window.gZenGlanceManager?.openGlance({ url: uri.spec, triggeringPrincipal: principal, referrerInfo, userContextId });
         }
       } catch (err) {
         noteError("links in glance: open", err);
@@ -23346,21 +24080,34 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     shareMode();
 
     // the browsers showing a glance, in every window, for the pages to read
-    const listGlances = () => {
+    let lastGlanceIdsKey = null;
+    const listGlances = (excludeWindow = null) => {
       const ids = [];
       for (const win of Services.wm.getEnumerator("navigator:browser")) {
+        if (win === excludeWindow || win.closed) {
+          continue;
+        }
         for (const tab of win.gBrowser?.tabs || []) {
           if (tab.hasAttribute("zen-glance-tab") && tab.linkedBrowser?.browserId) {
             ids.push(tab.linkedBrowser.browserId);
           }
         }
       }
+      const key = ids.join(",");
+      if (key === lastGlanceIdsKey) {
+        return;
+      }
+      lastGlanceIdsKey = key;
       Services.ppmm.sharedData.set("zia:glance-browsers", ids);
       Services.ppmm.sharedData.flush();
     };
-    new MutationObserver(listGlances).observe(gBrowser.tabContainer, { subtree: true, attributes: true, attributeFilter: ["zen-glance-tab"] });
-    gBrowser.tabContainer.addEventListener("TabClose", () => setTimeout(listGlances, 0));
-    window.addEventListener("unload", () => setTimeout(listGlances, 0), { once: true });
+    new MutationObserver(() => listGlances()).observe(gBrowser.tabContainer, { subtree: true, attributes: true, attributeFilter: ["zen-glance-tab"] });
+    gBrowser.tabContainer.addEventListener("TabClose", (event) => {
+      if (event.target?.hasAttribute?.("zen-glance-tab")) {
+        setTimeout(() => listGlances(), 0);
+      }
+    });
+    window.addEventListener("unload", () => listGlances(window), { once: true });
     listGlances();
   }
 
@@ -23785,21 +24532,35 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       gBrowser.tabContainer.addEventListener(type, soon);
     }
     window.addEventListener("dragend", () => setTimeout(soon, 450), true);
-
-    setInterval(update, 1000);
+    window.addEventListener("ZenWorkspacesUIUpdate", soon);
+    const tabsBox = document.getElementById("tabbrowser-tabs") || document.getElementById("zen-tabs-wrapper");
+    let edgeRo = null;
+    if (tabsBox) {
+      edgeRo = new ResizeObserver(soon);
+      edgeRo.observe(tabsBox);
+    }
+    window.addEventListener("unload", () => {
+      edgeRo?.disconnect();
+      clearTimeout(late);
+      if (pending) {
+        cancelAnimationFrame(pending);
+      }
+      window.removeEventListener("ZenWorkspacesUIUpdate", soon);
+    });
     soon();
   }
 
   // Little Zen: the toolbar above its page takes the site's colour, as the main window's does
   // (#640), read as the page loads, on a tab switch and as it scrolls; nothing else of Zia's
   function startLittleZen() {
-    const { STATE_STOP, STATE_IS_WINDOW } = Ci.nsIWebProgressListener;
+    const { STATE_START, STATE_STOP, STATE_IS_WINDOW } = Ci.nsIWebProgressListener;
     const { LOCATION_CHANGE_SAME_DOCUMENT, LOCATION_CHANGE_ERROR_PAGE } = Ci.nsIWebProgressListener;
     // (and the address as in the main window: the site's domain and the page's title, #646;
     // Zen's "Open in" pill and container chip stay as Zen draws them)
     safely("createTitleElement", createTitleElement);
     safely("watchTitleOnly", watchTitleOnly);
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      clearScheduledColors();
       snapColorForTab(gBrowser.selectedBrowser);
       scheduleColor(60);
       scheduleColor(400);
@@ -23815,7 +24576,9 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         if (!webProgress.isTopLevel || !(stateFlags & STATE_IS_WINDOW) || browser !== gBrowser.selectedBrowser) {
           return;
         }
-        if (stateFlags & STATE_STOP) {
+        if (stateFlags & STATE_START) {
+          clearScheduledColors();
+        } else if (stateFlags & STATE_STOP) {
           if (isErrorPage(browser)) {
             showColor(ERROR_PAGE_COLOR);
           } else {
@@ -23961,6 +24724,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     safely("addTabHoverCards", addTabHoverCards);
 
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      clearScheduledColors();
       const browser = gBrowser.selectedBrowser;
       if (isLoading(browser) && !isErrorPage(browser)) {
         startLoader(0.25,  true);
@@ -23994,6 +24758,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
           return;
         }
         if (stateFlags & STATE_START) {
+          clearScheduledColors();
           scrollPositions.delete(browser);
           startLoader();
           colorRequestId++;
@@ -24070,7 +24835,15 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       attributes: true,
       attributeFilter: ["breakout-extend"],
     });
-    window.addEventListener("resize", alignOpenedUrlbarSoon);
+    let alignResizeRaf = 0;
+    window.addEventListener("resize", () => {
+      if (!alignResizeRaf) {
+        alignResizeRaf = requestAnimationFrame(() => {
+          alignResizeRaf = 0;
+          alignOpenedUrlbarSoon();
+        });
+      }
+    });
 
     safely("keepWholeUrlSelected", () => keepWholeUrlSelected(urlbar));
     safely("addCopyLinkButton", addCopyLinkButton);
@@ -24105,12 +24878,19 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   if (window.gBrowserInit?.delayedStartupFinished) {
     start();
   } else {
+    const cleanup = () => {
+      try {
+        Services.obs.removeObserver(observer, "browser-delayed-startup-finished");
+      } catch (err) {}
+      window.removeEventListener("unload", cleanup);
+    };
     const observer = (subject) => {
       if (subject === window) {
-        Services.obs.removeObserver(observer, "browser-delayed-startup-finished");
+        cleanup();
         start();
       }
     };
     Services.obs.addObserver(observer, "browser-delayed-startup-finished");
+    window.addEventListener("unload", cleanup, { once: true });
   }
 })();

@@ -3,8 +3,10 @@
   // click the page or type a hex. A site with its own colour is never read again,
   // so it can't flicker.
   const MANUAL_COLORS_PREF = "zia.toolbar.manual-colors";
+  const MANUAL_COLORS_MAX = 200;
   let manualColors = null;
   let colorPick = null;
+  let colorPickAsk = 0;
 
   function loadManualColors() {
     if (manualColors) {
@@ -22,6 +24,10 @@
     return manualColors;
   }
 
+  watchPrefs(MANUAL_COLORS_PREF, () => {
+    manualColors = null;
+  });
+
   function manualSiteColor(browser) {
     const host = browser && siteKey(browser);
     // (no site, as on Settings or an empty tab, is no colour: the empty key itself
@@ -36,7 +42,12 @@
     }
     const colors = loadManualColors();
     if (rgb) {
+      delete colors[host];
       colors[host] = rgb.slice(0, 3).join(",");
+      const keys = Object.keys(colors);
+      for (let i = 0; i < keys.length - MANUAL_COLORS_MAX; i++) {
+        delete colors[keys[i]];
+      }
     } else {
       delete colors[host];
     }
@@ -108,6 +119,7 @@
 
   async function startColorPick(browser) {
     endColorPick(false);
+    const ask = ++colorPickAsk;
     const stack = browser?.closest(".browserStack");
     const host = siteKey(browser);
     if (!stack || !host) {
@@ -119,7 +131,7 @@
     } catch (err) {
       noteError("toolbar colour: snapshot", err);
     }
-    if (!shot || browser !== gBrowser.selectedBrowser) {
+    if (ask !== colorPickAsk || !shot || browser !== gBrowser.selectedBrowser) {
       return;
     }
 
@@ -155,42 +167,55 @@
     overlay.append(loupe, bar);
     stack.append(overlay);
 
+    const pageRect = browser.getBoundingClientRect();
+    const overlayRect = overlay.getBoundingClientRect();
+    let moveRaf = 0;
+    let lastMove = null;
     colorPick = { browser, overlay, shot, typed: null };
 
     // (kept for the site picking began on, should the page have moved on)
     const keep = (rgb) => {
       setManualSiteColor(host, rgb);
-      endColorPick(true);
+      endColorPick(true, rgb);
     };
 
     // (the point on the page itself: the overlay covers the page's whole stack, which since
     // Zen 1.26 can hold Zen's own toolbar above the page, as on local sites)
     const onPage = (event) => {
-      const page = browser.getBoundingClientRect();
-      const x = event.clientX - page.left;
-      const y = event.clientY - page.top;
-      return x >= 0 && y >= 0 && x < page.width && y < page.height ? { x, y } : null;
+      const x = event.clientX - pageRect.left;
+      const y = event.clientY - pageRect.top;
+      return x >= 0 && y >= 0 && x < pageRect.width && y < pageRect.height ? { x, y } : null;
     };
     overlay.addEventListener("mousemove", (event) => {
-      if (bar.contains(event.target)) {
-        loupe.hidden = true;
+      lastMove = event;
+      if (moveRaf) {
         return;
       }
-      const page = onPage(event);
-      if (!page) {
-        loupe.hidden = true;
-        return;
-      }
-      const rect = overlay.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      const rgb = colorAt(shot, page.x, page.y);
-      loupe.hidden = false;
-      loupe.style.translate = `${x + 14}px ${y + 14}px`;
-      swatch.style.backgroundColor = cssColor(rgb);
-      loupeHex.textContent = hexOf(rgb);
-      colorPick.typed = null;
-      showColor(rgb);
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        const ev = lastMove;
+        if (!ev || !colorPick || colorPick.overlay !== overlay) {
+          return;
+        }
+        if (bar.contains(ev.target)) {
+          loupe.hidden = true;
+          return;
+        }
+        const page = onPage(ev);
+        if (!page) {
+          loupe.hidden = true;
+          return;
+        }
+        const x = ev.clientX - overlayRect.left;
+        const y = ev.clientY - overlayRect.top;
+        const rgb = colorAt(shot, page.x, page.y);
+        loupe.hidden = false;
+        loupe.style.translate = `${x + 14}px ${y + 14}px`;
+        swatch.style.backgroundColor = cssColor(rgb);
+        loupeHex.textContent = hexOf(rgb);
+        colorPick.typed = null;
+        showColor(rgb);
+      });
     });
     overlay.addEventListener("mouseleave", () => {
       loupe.hidden = true;
@@ -228,7 +253,8 @@
     cancel.addEventListener("click", () => endColorPick(false));
   }
 
-  function endColorPick(kept) {
+  function endColorPick(kept, keptRgb = null) {
+    colorPickAsk++;
     if (!colorPick) {
       return;
     }
@@ -236,8 +262,10 @@
     colorPick = null;
     overlay.remove();
     if (kept) {
-      const manual = manualSiteColor(browser);
-      colorCache.set(browser, manual);
+      const manual = keptRgb || manualSiteColor(browser);
+      if (manual) {
+        colorCache.set(browser, manual);
+      }
       if (browser === gBrowser.selectedBrowser) {
         showColor(manual);
       }

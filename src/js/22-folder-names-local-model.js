@@ -24,7 +24,7 @@
     mail: "mail", inbox: "inbox", calendar: "calendar", schedule: "calendar",
     home: "home", house: "home", rent: "home", property: "building",
     car: "car", cars: "car", drive: "car", train: "train", transport: "bus",
-    photo: "photo", photos: "brand-cohost", picture: "photo", design: "palette",
+    photo: "photo", photos: "photo", picture: "photo", design: "palette",
     art: "palette", draw: "pencil", ai: "sparkles", chat: "message-circle",
     news: "news", weather: "cloud", forecast: "cloud",
     learn: "school", course: "school", study: "school",
@@ -112,11 +112,23 @@
 
   const DEFAULT_FOLDER_NAMES = /^(new folder|folder|untitled|new group)$/i;
 
+  const TITLE_ACRONYMS = new Set([
+    "ai", "api", "aws", "cli", "css", "db", "dns", "gcp", "git", "gpu", "hr",
+    "html", "http", "id", "io", "ip", "it", "js", "llm", "ml", "npm", "os",
+    "pdf", "pr", "qa", "sql", "ssh", "svg", "ts", "ui", "url", "ux", "vpn", "xml",
+  ]);
+
   function titleCase(text) {
     return text
       .split(/\s+/)
       .filter(Boolean)
-      .map((word) => (word.length > 3 ? word[0].toUpperCase() + word.slice(1) : word.toUpperCase()))
+      .map((word) => {
+        const lower = word.toLowerCase();
+        if (TITLE_ACRONYMS.has(lower)) {
+          return lower.toUpperCase();
+        }
+        return word[0].toUpperCase() + word.slice(1);
+      })
       .join(" ");
   }
 
@@ -192,23 +204,37 @@
 
   const EMBED_CACHE = "zia-icon-vectors-tabler.json";
   const EMBED_MODEL = "Xenova/all-MiniLM-L6-v2";
+  const ML_TIMEOUT_MS = 120000;
   let embedEngine = null;
+  let embedEnginePromise = null;
+  let buildVectorsPromise = null;
   let iconVectors = null;
 
   async function textEmbedder() {
     if (embedEngine) {
       return embedEngine;
     }
-    const { createEngine } = ChromeUtils.importESModule(
-      "chrome://global/content/ml/EngineProcess.sys.mjs"
-    );
-    embedEngine = await createEngine({
-      taskName: "feature-extraction",
-      featureId: "simple-text-embedder",
-      modelId: EMBED_MODEL,
-      dtype: "q8",
-    });
-    return embedEngine;
+    if (!embedEnginePromise) {
+      embedEnginePromise = (async () => {
+        try {
+          const { createEngine } = ChromeUtils.importESModule(
+            "chrome://global/content/ml/EngineProcess.sys.mjs"
+          );
+          embedEngine = await createEngine({
+            engineId: "zia-folder-embed",
+            taskName: "feature-extraction",
+            featureId: "simple-text-embedder",
+            modelId: EMBED_MODEL,
+            dtype: "q8",
+            timeoutMS: ML_TIMEOUT_MS,
+          });
+          return embedEngine;
+        } finally {
+          embedEnginePromise = null;
+        }
+      })();
+    }
+    return embedEnginePromise;
   }
 
   function readVectors(result, count) {
@@ -241,10 +267,16 @@
 
   async function embedTexts(texts) {
     const engine = await textEmbedder();
-    const result = await engine.run({
-      args: [texts],
-      options: { pooling: "mean", normalize: true },
-    });
+    let result;
+    try {
+      result = await engine.run({
+        args: [texts],
+        options: { pooling: "mean", normalize: true },
+      });
+    } catch (err) {
+      embedEngine = null;
+      throw err;
+    }
     const vectors = readVectors(result, texts.length);
     return vectors ? vectors.map(normalise) : null;
   }
@@ -278,43 +310,53 @@
   }
 
   async function buildIconVectors() {
-    const icons = suggestableIcons();
-    const names = icons.map((icon) => icon.name);
-    if (!names.length) {
-      return null;
+    if (buildVectorsPromise) {
+      return buildVectorsPromise;
     }
-    const all = [];
-    let dims = 0;
-    for (let i = 0; i < icons.length; i += 64) {
-      const batch = icons.slice(i, i + 64);
-      const vectors = await embedTexts(batch.map(iconPhrase));
-      if (!vectors) {
-        return null;
+    buildVectorsPromise = (async () => {
+      try {
+        const icons = suggestableIcons();
+        const names = icons.map((icon) => icon.name);
+        if (!names.length) {
+          return null;
+        }
+        const all = [];
+        let dims = 0;
+        for (let i = 0; i < icons.length; i += 64) {
+          const batch = icons.slice(i, i + 64);
+          const vectors = await embedTexts(batch.map(iconPhrase));
+          if (!vectors) {
+            return null;
+          }
+          dims = vectors[0].length;
+          all.push(...vectors);
+        }
+        const data = new Int8Array(all.length * dims);
+        all.forEach((vector, row) => {
+          vector.forEach((value, col) => {
+            data[row * dims + col] = Math.max(-127, Math.min(127, Math.round(value * 127)));
+          });
+        });
+        iconVectors = { names, dims, data };
+        try {
+          await IOUtils.writeUTF8(
+            cachePath(),
+            JSON.stringify({
+              model: EMBED_MODEL,
+              dims,
+              names,
+              data: base64(new Uint8Array(data.buffer)),
+            })
+          );
+        } catch (err) {
+          console.warn("[Zia] Couldn't save the icon vectors; they'll be built again next time.", err);
+        }
+        return iconVectors;
+      } finally {
+        buildVectorsPromise = null;
       }
-      dims = vectors[0].length;
-      all.push(...vectors);
-    }
-    const data = new Int8Array(all.length * dims);
-    all.forEach((vector, row) => {
-      vector.forEach((value, col) => {
-        data[row * dims + col] = Math.max(-127, Math.min(127, Math.round(value * 127)));
-      });
-    });
-    iconVectors = { names, dims, data };
-    try {
-      await IOUtils.writeUTF8(
-        cachePath(),
-        JSON.stringify({
-          model: EMBED_MODEL,
-          dims,
-          names,
-          data: base64(new Uint8Array(data.buffer)),
-        })
-      );
-    } catch (err) {
-      console.warn("[Zia] Couldn't save the icon vectors; they'll be built again next time.", err);
-    }
-    return iconVectors;
+    })();
+    return buildVectorsPromise;
   }
 
   // In chunks: all the bytes at once are too many arguments for one call
@@ -376,28 +418,41 @@
   }
 
   let nameEngine = null;
-  let nameEngineTried = false;
+  let nameEnginePromise = null;
+  let nameEngineRetryAfter = 0;
 
   async function namingEngine() {
-    if (nameEngineTried) {
+    if (nameEngine) {
       return nameEngine;
     }
-    nameEngineTried = true;
-    const { createEngine } = ChromeUtils.importESModule(
-      "chrome://global/content/ml/EngineProcess.sys.mjs"
-    );
-    for (const options of [
-      { taskName: "text2text-generation", featureId: "smart-tab-topic" },
-      { taskName: "text2text-generation" },
-    ]) {
-      try {
-        nameEngine = await createEngine(options);
-        return nameEngine;
-      } catch (err) {
-        console.warn("[Zia] Naming engine not available:", options, err.message);
-      }
+    if (Date.now() < nameEngineRetryAfter) {
+      return null;
     }
-    return null;
+    if (!nameEnginePromise) {
+      nameEnginePromise = (async () => {
+        try {
+          const { createEngine } = ChromeUtils.importESModule(
+            "chrome://global/content/ml/EngineProcess.sys.mjs"
+          );
+          for (const options of [
+            { engineId: "zia-folder-namer", taskName: "text2text-generation", featureId: "smart-tab-topic", timeoutMS: ML_TIMEOUT_MS },
+            { engineId: "zia-folder-namer", taskName: "text2text-generation", timeoutMS: ML_TIMEOUT_MS },
+          ]) {
+            try {
+              nameEngine = await createEngine(options);
+              return nameEngine;
+            } catch (err) {
+              console.warn("[Zia] Naming engine not available:", options, err.message);
+            }
+          }
+          nameEngineRetryAfter = Date.now() + 60000;
+          return null;
+        } finally {
+          nameEnginePromise = null;
+        }
+      })();
+    }
+    return nameEnginePromise;
   }
 
   function readGeneratedText(result) {
@@ -441,7 +496,13 @@
     }
     const titles = tabs.map((tab) => `- ${String(tab.label || "").slice(0, 80)}`).join("\n");
     const prompt = `Give a short two word label for this group of browser tabs:\n${titles}\nLabel:`;
-    const result = await engine.run({ args: [prompt], options: { max_new_tokens: 8 } });
+    let result;
+    try {
+      result = await engine.run({ args: [prompt], options: { max_new_tokens: 8 } });
+    } catch (err) {
+      nameEngine = null;
+      throw err;
+    }
     return tidyName(readGeneratedText(result), tabs);
   }
 
@@ -490,7 +551,10 @@
     }
     label?.removeAttribute?.("editing");
     folder.removeAttribute("editing");
-    folder.ownerDocument.activeElement?.blur?.();
+    const active = folder.ownerDocument.activeElement;
+    if (active && folder.contains(active)) {
+      active.blur?.();
+    }
   }
 
   function showFolderSkeleton(folder) {

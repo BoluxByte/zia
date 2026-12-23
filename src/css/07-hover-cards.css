@@ -464,9 +464,11 @@
 
   /* the page behind a card blurs too (the compositing trick from Floaty UI), only while
      one is up: drawn that way, an HDR video loses its HDR, washed out (#561) */
-  :root:not([zia-video]):has(> :is(#zia-tab-card, #zia-folder-card, #zia-tip-card):not([hidden])) #tabbrowser-tabpanels .browserSidebarContainer {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root:not([zia-video]):has(> :is(#zia-tab-card, #zia-folder-card, #zia-tip-card):not([hidden])) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 

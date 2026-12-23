@@ -63,14 +63,23 @@
       seen.add(download);
       update(seen);
     };
-    commons.getData(window).addView({
+    const data = commons.getData(window);
+    const view = {
       onDownloadAdded: keep,
       onDownloadChanged: keep,
       onDownloadRemoved(download) {
         seen.delete(download);
         update(seen);
       },
-    });
+    };
+    data.addView(view);
+    window.addEventListener("unload", () => {
+      try {
+        data.removeView(view);
+      } catch (err) {
+        noteError("downloads: remove view", err);
+      }
+    }, { once: true });
   }
 
   // With the downloads button hidden until there's a download (Firefox's
@@ -166,7 +175,8 @@
     const bloom = flightPart("zia-df-bloom", stage);
     const row = flightPart("zia-df-row", stage);
     const name = flightName(download);
-    const ext = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
+    const rawExt = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
+    const ext = rawExt.split(/[?#]/)[0];
     const icon = document.createElementNS(XHTML_NS, "img");
     icon.className = "zia-df-icon";
     icon.src = `moz-icon://${ext || ".bin"}?size=16`;
@@ -361,7 +371,7 @@
     Downloads.getList(Downloads.ALL)
       .then((list) => {
         downloadFlightOn = true;
-        list.addView({
+        const flightView = {
           onDownloadAdded(download) {
             try {
               // (only one just started, here, and not those listed on startup)
@@ -386,7 +396,15 @@
               noteError("downloads: flight", err);
             }
           },
-        });
+        };
+        list.addView(flightView);
+        window.addEventListener("unload", () => {
+          try {
+            list.removeView(flightView);
+          } catch (err) {
+            noteError("downloads: remove flight view", err);
+          }
+        }, { once: true });
       })
       .catch((err) => noteError("downloads: flight list", err));
   }

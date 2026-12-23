@@ -156,20 +156,30 @@
     button.id = "zia-copy-link-button";
     button.className = "urlbar-page-action";
     button.setAttribute("role", "button");
+    button.setAttribute("tabindex", "0");
+    button.setAttribute("aria-label", "Copy link");
     button.setAttribute("tooltiptext", "Copy link");
     const icon = document.createXULElement("image");
     icon.className = "urlbar-icon";
     button.appendChild(icon);
-    button.addEventListener("click", (event) => {
-      if (event.button !== 0) {
-        return;
-      }
+    const triggerCopy = (event) => {
       event.stopPropagation();
       try {
         copyLink(gBrowser.selectedTab);
         showCopied(button);
       } catch (err) {
         console.error("[Zia] Copy link failed:", err);
+      }
+    };
+    button.addEventListener("click", (event) => {
+      if (event.button === 0) {
+        triggerCopy(event);
+      }
+    });
+    button.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        triggerCopy(event);
       }
     });
     siteData.before(button);

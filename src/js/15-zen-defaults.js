@@ -28,8 +28,8 @@
     set("browser.urlbar.suggest.calculator", true);
     set("browser.urlbar.unitConversion.enabled", true);
     set("browser.urlbar.untrimOnUserInteraction.featureGate", false);
+    set("browser.urlbar.untrimOnUserInteraction", false);
     try {
-      Services.prefs.setBoolPref("browser.urlbar.untrimOnUserInteraction", false);
       // (trimHttps was written as your own choice at every start, which outranked the default
       // above, "Full address" included, and any choice of yours: put back once, it's left to
       // the default from then on, #519)
@@ -40,7 +40,7 @@
     } catch (err) {
       noteError("zen defaults: set", err);
     }
-    set("zia.install-count", true);
+    set("zia.install-count", false);
     for (const feature of FEATURES) {
       set(`zia.features.${feature}`, true);
     }
@@ -105,6 +105,12 @@
     set("zia.folders.zia-look", true);
     set("zia.split.pane-bars", true);
     set("zia.glass", false);
+    set("zia.cards.blur", true);
+    set("zia.essentials.zia-width", true);
+    set("zia.folders.bounce", true);
+    set("zia.compact.sidebar-blur", true);
+    set("zia.urlbar.pop-up-blur", true);
+    set("zia.sidebar-panels.style", true);
     // 2.95.11's "Zen's own address bar" is now "Zia's address bar", the other
     // way round, as the other options are: anyone who'd turned Zen's on
     // keeps it

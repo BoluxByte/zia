@@ -20,6 +20,7 @@
   // The sink waits out that rebuild, or the strip work eats into it and
   // the drop looks quicker than a close or an expand.
   const glanceClosing = new WeakSet();
+  const glanceCapturing = new WeakSet();
   let glanceSplitOpen = false;
 
   function glanceTabsOnNormalTabs() {
@@ -187,22 +188,31 @@
   }
 
   async function photographGlance(glanceTab) {
-    const canvas = glanceThumbParts(glanceTab);
+    if (glanceCapturing.has(glanceTab)) {
+      return;
+    }
     const browser = glanceTab.linkedBrowser;
     const windowGlobal = browser?.browsingContext?.currentWindowGlobal;
     const width = browser?.clientWidth;
     const height = browser?.clientHeight;
-    if (!canvas || !windowGlobal || !width || !height) {
+    if (!windowGlobal || !width || !height) {
+      return;
+    }
+    const canvas = glanceThumbParts(glanceTab);
+    if (!canvas) {
       return;
     }
     // The top of the page, cut to the tile's shape
     const rectHeight = Math.min(height, (width * GLANCE_THUMB_H) / GLANCE_THUMB_W);
     const scale = canvas.width / width;
+    glanceCapturing.add(glanceTab);
     let bitmap = null;
     try {
       bitmap = await windowGlobal.drawSnapshot(new DOMRect(0, 0, width, rectHeight), scale, "white");
     } catch (err) {
       return;
+    } finally {
+      glanceCapturing.delete(glanceTab);
     }
     // Expanded into a normal tab while the shot was being taken: the
     // canvas is already gone, and a late paint must not put it back.
@@ -291,11 +301,29 @@
       fullyOpenGlance.ziaGlanceSink = true;
       manager.fullyOpenGlance = fullyOpenGlance;
     }
-    const photographShowing = () => {
-      if (!on() || document.hidden) {
+    let thumbTimer = 0;
+    const stopThumbTimer = () => {
+      if (thumbTimer) {
+        clearInterval(thumbTimer);
+        thumbTimer = 0;
+      }
+    };
+    const syncThumbTimer = (count) => {
+      if (!on() || count === 0) {
+        stopThumbTimer();
         return;
       }
-      for (const glanceTab of glanceTabsOnNormalTabs()) {
+      if (!thumbTimer) {
+        thumbTimer = setInterval(photographShowing, GLANCE_THUMB_EVERY);
+      }
+    };
+    const photographShowing = () => {
+      const glanceTabs = glanceTabsOnNormalTabs();
+      syncThumbTimer(glanceTabs.length);
+      if (!on() || document.hidden || !glanceTabs.length) {
+        return;
+      }
+      for (const glanceTab of glanceTabs) {
         const parent = glanceTab.parentElement?.closest(".tabbrowser-tab");
         // only a glance that's on screen: while it's open Zen selects the
         // glance's own tab, not the one it came from
@@ -310,7 +338,7 @@
     // A glance opening: photographed as it appears, as it loads, and after.
     // Opening it into a normal tab takes the mark off the same tab; the
     // picture sinks back into the tab it came from.
-    new MutationObserver((records) => {
+    const observer = new MutationObserver((records) => {
       let opened = false;
       for (const record of records) {
         const tab = record.target;
@@ -328,19 +356,31 @@
       if (opened) {
         // cut where the tab ends before it's first drawn, not after
         glanceTabsOnNormalTabs().forEach(cutGlanceAtTab);
+        syncThumbTimer(1);
         [150, 600, 1500].forEach((ms) => setTimeout(photographShowing, ms));
+      } else {
+        syncThumbTimer(glanceTabsOnNormalTabs().length);
       }
-    }).observe(gBrowser.tabContainer, { subtree: true, attributes: true, attributeFilter: ["zen-glance-tab"] });
+    });
+    observer.observe(gBrowser.tabContainer, { subtree: true, attributes: true, attributeFilter: ["zen-glance-tab"] });
     gBrowser.tabContainer.addEventListener("TabSelect", () => setTimeout(photographShowing, 300));
-    gBrowser.addTabsProgressListener({
+    gBrowser.tabContainer.addEventListener("TabClose", () => setTimeout(() => syncThumbTimer(glanceTabsOnNormalTabs().length), 0));
+    const progressListener = {
       onStateChange(browser, webProgress, request, flags) {
         if (webProgress?.isTopLevel && flags & Ci.nsIWebProgressListener.STATE_STOP &&
             gBrowser.getTabForBrowser(browser)?.hasAttribute("zen-glance-tab")) {
           setTimeout(photographShowing, 200);
         }
       },
+    };
+    gBrowser.addTabsProgressListener(progressListener);
+    window.addEventListener("unload", () => {
+      stopThumbTimer();
+      observer.disconnect();
+      try {
+        gBrowser.removeTabsProgressListener(progressListener);
+      } catch (err) {}
     });
-    setInterval(photographShowing, GLANCE_THUMB_EVERY);
     photographShowing();
 
     // A tab with a glance: its close button, which sits over the picture,

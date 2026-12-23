@@ -69,8 +69,9 @@
       if (!url) {
         continue;
       }
-      const selector = `.webextension-browser-action[data-extensionid="${id.replace(/["\\]/g, "\\$&")}"]`;
-      const image = `url("${url.replace(/["\\]/g, "\\$&")}")`;
+      const selector = `.webextension-browser-action[data-extensionid="${id.replace(/["\\\r\n]/g, "\\$&")}"]`;
+      const safeUrl = url.replace(/[\r\n"()\\]/g, "");
+      const image = `url("${safeUrl}")`;
       rules.push(`${selector} {
         --webextension-toolbar-image: ${image} !important;
         --webextension-toolbar-image-dark: ${image} !important;
@@ -106,8 +107,21 @@
     }
   }
 
-  // Only the drawing is kept: no scripts, links out, embedded pages or
-  // pictures, or event handlers
+  const ALLOWED_SVG_TAGS = new Set([
+    "svg", "g", "defs", "clippath", "mask", "lineargradient", "radialgradient", "stop",
+    "path", "circle", "ellipse", "rect", "line", "polyline", "polygon", "symbol", "title", "desc",
+  ]);
+  const ALLOWED_SVG_ATTRS = new Set([
+    "xmlns", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry",
+    "d", "points", "transform", "fill", "fill-opacity", "fill-rule", "clip-rule", "clip-path", "mask",
+    "stroke", "stroke-opacity", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
+    "stroke-dasharray", "stroke-dashoffset", "opacity", "color", "id", "offset", "stop-color", "stop-opacity",
+    "gradientunits", "gradienttransform", "spreadmethod", "fx", "fy", "fr", "preserveaspectratio",
+    "maskunits", "maskcontentunits", "clippathunits", "vector-effect", "paint-order", "role", "aria-hidden",
+  ]);
+
+  // Strict allowlist: only safe SVG shapes and presentation attributes survive;
+  // scripts, styles, animations, foreignObject, external links and XUL/HTML tags are dropped.
   function cleanSvgText(text) {
     const svgText = svgSourceOf(text);
     if (!svgText) {
@@ -115,24 +129,34 @@
     }
     const doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
     const svg = doc.documentElement;
-    if (!svg || svg.localName !== "svg" || doc.getElementsByTagName("parsererror").length) {
+    if (!svg || svg.localName !== "svg" || svg.namespaceURI !== SVG_NS || doc.getElementsByTagName("parsererror").length) {
       return null;
     }
-    for (const el of [...svg.querySelectorAll("script, foreignObject, iframe, object, embed, audio, video, image, feImage")]) {
-      el.remove();
-    }
-    const outside = /url\(\s*['"]?\s*(?!#)/i;
-    for (const el of [svg, ...svg.querySelectorAll("*")]) {
+    const all = [svg, ...svg.querySelectorAll("*")];
+    for (const el of all) {
+      if (!el.isConnected) {
+        continue;
+      }
+      if (el.namespaceURI !== SVG_NS || !ALLOWED_SVG_TAGS.has(el.localName.toLowerCase())) {
+        el.remove();
+        continue;
+      }
       for (const attr of [...el.attributes]) {
-        const name = attr.name.toLowerCase();
+        const lower = attr.name.toLowerCase();
         const value = attr.value.trim();
-        if (name.startsWith("on") || ((name === "href" || name === "xlink:href") && !value.startsWith("#")) || outside.test(value)) {
-          el.removeAttribute(attr.name);
+        const lowerValue = value.toLowerCase();
+        if (lower.startsWith("xmlns:")) {
+          el.removeAttributeNode(attr);
+          continue;
+        }
+        if (!ALLOWED_SVG_ATTRS.has(lower)) {
+          el.removeAttributeNode(attr);
+          continue;
+        }
+        if (lowerValue.includes("javascript:") || /url\(\s*['"]?\s*(?!#)/i.test(value)) {
+          el.removeAttributeNode(attr);
         }
       }
-    }
-    for (const style of svg.querySelectorAll("style")) {
-      style.textContent = style.textContent.replace(/@import[^;]*;?/gi, "").replace(/url\(\s*['"]?\s*(?!#)[^)]*\)/gi, "none");
     }
     if (!svg.hasAttribute("viewBox")) {
       const width = parseFloat(svg.getAttribute("width"));
@@ -447,7 +471,7 @@
         const changes = changingSet().has(id);
         note.hidden = noteSeparator.hidden = !changes;
         keep.hidden = !entry?.uploaded;
-        keep.setAttribute("checked", String(!!entry?.own));
+        setAttr(keep, "checked", entry?.own ? "true" : null);
         reset.disabled = !entry;
       });
       const idOf = () => target?.getAttribute("data-extensionid");
@@ -480,11 +504,19 @@
     }
     watchExtButtons();
     try {
-      CustomizableUI.addListener({
+      const cuiListener = {
         onWidgetAfterDOMChange: () => watchExtButtons(),
         onWidgetAdded: () => requestAnimationFrame(watchExtButtons),
         onWidgetCreated: () => requestAnimationFrame(watchExtButtons),
-      });
+      };
+      CustomizableUI.addListener(cuiListener);
+      window.addEventListener("unload", () => {
+        try {
+          CustomizableUI.removeListener(cuiListener);
+        } catch (err) {
+          noteError("extension icons: remove listener", err);
+        }
+      }, { once: true });
     } catch (err) {
       noteError("extension icons: listen", err);
     }
@@ -578,7 +610,7 @@
         }
         const icon = target.icon(subject);
         keep.hidden = !isOwnIcon(icon);
-        keep.setAttribute("checked", String(ownColoursOf(icon)));
+        setAttr(keep, "checked", ownColoursOf(icon) ? "true" : null);
         remove.disabled = !icon;
       });
       const run = (what) => async () => {

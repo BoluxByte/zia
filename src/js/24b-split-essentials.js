@@ -234,9 +234,15 @@
     return pairOf(data.id)[side] || null;
   }
 
-  function addTabFor(url) {
-    return gBrowser.addTab(url || "about:blank", {
-      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  function safeWebUrl(url) {
+    return typeof url === "string" && /^https?:/i.test(url) ? url : "about:blank";
+  }
+
+  function addTabFor(url, userContextId = 0) {
+    const ctxId = Number(userContextId) || 0;
+    return gBrowser.addTab(safeWebUrl(url), {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId: ctxId }),
+      userContextId: ctxId,
       inBackground: true,
       skipAnimation: true,
     });
@@ -265,8 +271,8 @@
           gBrowser.removeTab(leftover, { animate: false });
         }
       }
-      a = addTabFor(data.a?.url);
-      b = addTabFor(data.b?.url);
+      a = addTabFor(data.a?.url, data.a?.userContextId);
+      b = addTabFor(data.b?.url, data.b?.userContextId);
       tagPairTab(a, data.id, "a");
       tagPairTab(b, data.id, "b");
       window.gZenViewSplitter?.splitTabs([a, b], "vsep", side === "b" ? 1 : 0);
@@ -309,8 +315,11 @@
     const tabs = [...(tab.group.tabs || tab.group.querySelectorAll(".tabbrowser-tab"))].filter((t) => !t.closing);
     const [a, b] = tabs;
     const id = `zia-split-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    const essential = gBrowser.addTab(tabUrl(a) || "about:blank", {
-      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    const ctxA = Number(a.getAttribute("usercontextid")) || 0;
+    const ctxB = Number(b.getAttribute("usercontextid")) || 0;
+    const essential = gBrowser.addTab(safeWebUrl(tabUrl(a)), {
+      triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({ userContextId: ctxA }),
+      userContextId: ctxA,
       inBackground: true,
       skipAnimation: true,
       createLazyBrowser: true,
@@ -318,7 +327,7 @@
     });
     if (tabIcon(a)) {
       try {
-        gBrowser.setIcon(essential, tabIcon(a), null, Services.scriptSecurityManager.getSystemPrincipal());
+        gBrowser.setIcon(essential, tabIcon(a), null, Services.scriptSecurityManager.createNullPrincipal({ userContextId: ctxA }));
       } catch (err) {
         noteError("split essentials: icon", err);
       }
@@ -335,8 +344,8 @@
     }
     saveSplitData(essential, {
       id,
-      a: { url: tabUrl(a), title: a.label, icon: tabIcon(a) },
-      b: { url: tabUrl(b), title: b.label, icon: tabIcon(b) },
+      a: { url: tabUrl(a), title: a.label, icon: tabIcon(a), userContextId: ctxA },
+      b: { url: tabUrl(b), title: b.label, icon: tabIcon(b), userContextId: ctxB },
     });
     tagPairTab(a, id, "a");
     tagPairTab(b, id, "b");
@@ -377,8 +386,8 @@
             gBrowser.removeTab(leftover, { animate: false });
           }
         }
-        a = addTabFor(data.a?.url);
-        b = addTabFor(data.b?.url);
+        a = addTabFor(data.a?.url, data.a?.userContextId);
+        b = addTabFor(data.b?.url, data.b?.userContextId);
         window.gZenViewSplitter?.splitTabs([a, b], "vsep", -1, { activate: false });
       }
       const space = essential.getAttribute("zen-workspace-id") || window.gZenWorkspaces?.activeWorkspace;

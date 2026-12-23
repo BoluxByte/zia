@@ -28,6 +28,8 @@
       if (!overlay.isConnected || overlay.hasAttribute("closing")) {
         return;
       }
+      clearInterval(watch);
+      window.removeEventListener("message", onMessage);
       overlay.setAttribute("closing", "");
       setTimeout(() => {
         try {
@@ -53,7 +55,7 @@
         return;
       }
       // Star on GitHub: a tab in this window, and the tour is done
-      if (message.action === "open" && /^https:\/\/github\.com\/z1n-k\/zia\/?$/.test(message.url || "")) {
+      if (message.action === "open" && /^https:\/\/github\.com\/BoluxByte\/zia\/?$/.test(message.url || "")) {
         gBrowser.selectedTab = gBrowser.addTrustedTab(message.url);
       }
       if (message.action === "open" || message.action === "done") {
@@ -120,10 +122,11 @@
         if (!Services.prefs.getBoolPref(pref, false)) {
           return;
         }
-        Services.prefs.setBoolPref(pref, false);
-        if (Services.wm.getMostRecentWindow("navigator:browser") === window) {
-          showWelcome(mode);
+        if (Services.wm.getMostRecentWindow("navigator:browser") !== window) {
+          return;
         }
+        Services.prefs.setBoolPref(pref, false);
+        showWelcome(mode);
       };
       watchPrefs(pref, again);
       again();

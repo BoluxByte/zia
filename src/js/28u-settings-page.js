@@ -183,13 +183,18 @@
   // settings can be dropped at release time.
   const NEW_SEEN_PREF = "zia.settings.seen-new";
   function newSettings(list) {
-    const minor = (version) => Number(version.split(".")[1]);
+    const parseVer = (version) => version.split(".").map((part) => parseInt(part, 10) || 0);
     const stamped = list.filter((entry) => entry.since && entry.type !== "separator");
-    const newest = Math.max(0, ...stamped.map((entry) => minor(entry.since)));
+    const versions = [...new Set(stamped.map((entry) => entry.since))].sort((a, b) => {
+      const pa = parseVer(a);
+      const pb = parseVer(b);
+      return (pb[0] - pa[0]) || (pb[1] - pa[1]) || ((pb[2] || 0) - (pa[2] || 0));
+    });
+    const recent = new Set(versions.slice(0, 3));
     const seen = Services.prefs.getStringPref(NEW_SEEN_PREF, "").split(",");
     const fresh = new Set();
     for (const entry of stamped) {
-      if (newest - minor(entry.since) < 3 && !seen.includes(entry.property)) {
+      if (recent.has(entry.since) && !seen.includes(entry.property)) {
         fresh.add(entry.property);
       }
     }
@@ -489,6 +494,7 @@
       }
       overlay.setAttribute("closing", "");
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("unload", close);
       lit.disconnect();
       spotted.disconnect();
       if (seenNow.size) {

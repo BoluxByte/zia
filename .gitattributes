@@ -5,3 +5,9 @@
 /docs export-ignore
 /.github export-ignore
 /.gitattributes export-ignore
+/CHANGELOG.md export-ignore
+/README.md export-ignore
+/icons/zia-slot-arrow.ttf export-ignore
+
+# Keep shell scripts LF on all platforms so bash runs them on Windows.
+*.sh text eol=lf

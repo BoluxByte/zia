@@ -6,7 +6,16 @@
   function bookmarkTreeOf(folder) {
     const link = (tab) => {
       const url = tab.linkedBrowser?.currentURI?.spec;
-      return url && url !== "about:blank" ? { url, title: tab.label || url } : null;
+      if (url && url !== "about:blank") {
+        return { url, title: tab.label || url };
+      }
+      let lazy = "";
+      try {
+        lazy = window.SessionStore?.getLazyTabValue?.(tab, "url") || "";
+      } catch (err) {
+        // (not lazy)
+      }
+      return lazy && lazy !== "about:blank" ? { url: lazy, title: tab.label || lazy } : null;
     };
     const children = folder.allItems
       .flatMap((item) => {

@@ -3,6 +3,7 @@
     target: 0,
     active: false,
     finishing: false,
+    lastTime: 0,
     estimateTimer: null,
     hideTimer: null,
     frame: null,
@@ -16,19 +17,26 @@
     urlbarElement()?.style.setProperty("--zia-load-progress", loader.shown.toFixed(4));
   }
 
-  function animateLoader() {
+  function animateLoader(now = performance.now()) {
     loader.frame = null;
+    const dt = loader.lastTime ? Math.min(0.1, Math.max(0.001, (now - loader.lastTime) / 1000)) : 1 / 60;
+    loader.lastTime = now;
     const diff = loader.target - loader.shown;
-    const next = loader.shown + (Math.abs(diff) < 0.001 ? diff : diff * (loader.finishing ? 0.3 : 0.12));
+    const settled = Math.abs(diff) < 0.001;
+    const rate = loader.finishing ? 21 : 7.5;
+    const next = settled ? loader.target : loader.shown + diff * (1 - Math.exp(-rate * dt));
     loader.shown = Math.max(loader.shown, next);
     drawProgress();
     if (loader.finishing && loader.shown >= 0.999) {
       loader.finishing = false;
+      loader.lastTime = 0;
       loader.hideTimer = setTimeout(() => setFlag("zia-loading", false), 150);
       return;
     }
-    if (loader.active || loader.finishing) {
+    if (!settled && (loader.active || loader.finishing)) {
       loader.frame = requestAnimationFrame(animateLoader);
+    } else {
+      loader.lastTime = 0;
     }
   }
 
@@ -61,6 +69,7 @@
     loader.estimateTimer = setInterval(() => {
       if (loader.target < 0.9) {
         loader.target += (0.9 - loader.target) * 0.06;
+        runLoader();
       }
     }, 250);
     runLoader();
@@ -69,6 +78,7 @@
   function reportRealProgress(fraction) {
     if (loader.active && fraction > loader.target) {
       loader.target = Math.min(0.95, fraction);
+      runLoader();
     }
   }
 
@@ -85,6 +95,11 @@
 
   function cancelLoader() {
     stopLoaderTimers();
+    if (loader.frame) {
+      cancelAnimationFrame(loader.frame);
+      loader.frame = null;
+    }
+    loader.lastTime = 0;
     loader.active = false;
     loader.finishing = false;
     setFlag("zia-loading", false);

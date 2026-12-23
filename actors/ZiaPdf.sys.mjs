@@ -118,7 +118,7 @@ export function diaPdf(win) {
   }
   separator(centre);
   const edit = (name) => () =>
-    win.dispatchEvent(new win.CustomEvent("editingaction", { detail: win.JSON.parse(`{"name":"${name}"}`) }));
+    win.dispatchEvent(new win.CustomEvent("editingaction", { detail: Cu.cloneInto({ name }, win) }));
   button("ziaPdfUndo", "Undo", centre, edit("undo"));
   button("ziaPdfRedo", "Redo", centre, edit("redo"));
 

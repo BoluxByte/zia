@@ -151,7 +151,10 @@
     }
   }
 
+  let dragPictureGen = 0;
+
   async function makeDragPicture(tab) {
+    const gen = ++dragPictureGen;
     const width = DRAG_PICTURE_W;
     const height = DRAG_PICTURE_H;
     const canvas = splitDrop.thumb || document.createElementNS(XHTML_NS, "canvas");
@@ -193,16 +196,29 @@
         cover * ratio,
         "rgb(31, 31, 31)"
       );
+      if (gen !== dragPictureGen) {
+        bitmap?.close?.();
+        ctx.restore();
+        return canvas;
+      }
       if (!bitmap) {
         throw new Error("no snapshot");
       }
       ctx.drawImage(bitmap, 0, 0, width, height);
       bitmap.close?.();
     } catch (err) {
+      if (gen !== dragPictureGen) {
+        ctx.restore();
+        return canvas;
+      }
       console.warn("[Zia] Drag picture: couldn't draw the page, showing its icon instead.", err);
       const icon = new Image();
       icon.src = tab.getAttribute("image") || "";
       await icon.decode().catch(() => {});
+      if (gen !== dragPictureGen) {
+        ctx.restore();
+        return canvas;
+      }
       if (icon.naturalWidth) {
         ctx.drawImage(icon, width / 2 - 12, height / 2 - 12, 24, 24);
       }
@@ -299,7 +315,7 @@
         zone.style.setProperty("--zia-zone-ty", "0px");
         continue;
       }
-      const box = overlay.getBoundingClientRect();
+      const box = splitDrop.pageBox || overlay.getBoundingClientRect();
       const w = Math.min(ZONE_ACTIVE_W, box.width * 0.45);
       const h = Math.min(ZONE_ACTIVE_H, box.height * 0.86);
       const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -319,7 +335,7 @@
   }
 
   function sideAt(event) {
-    const box = gBrowser.tabbox.getBoundingClientRect();
+    const box = splitDrop.pageBox || gBrowser.tabbox.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
       return null;
     }
@@ -418,9 +434,11 @@
         splitDrop.pageBox ||= gBrowser.tabbox.getBoundingClientRect();
         const overPage = pointIn(splitDrop.pageBox, event) && !isOverCollapsedSidebar(event);
         if (open) {
-          if (overPage) {
-            gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
+          if (!overPage) {
+            hideSplitDrop(event);
+            return;
           }
+          gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
           followDrag(event);
           return;
         }
@@ -440,8 +458,28 @@
       },
       true
     );
-    window.addEventListener("dragend", hideSplitDrop, true);
-    window.addEventListener("dragend", () => (splitDrop.pageBox = null), true);
+    window.addEventListener(
+      "dragend",
+      (event) => {
+        hideSplitDrop(event);
+        splitDrop.pageBox = null;
+      },
+      true
+    );
+    window.addEventListener("blur", () => {
+      hideSplitDrop();
+      splitDrop.pageBox = null;
+    });
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && splitDrop.overlay?.hasAttribute("open")) {
+          hideSplitDrop();
+          splitDrop.pageBox = null;
+        }
+      },
+      true
+    );
     window.addEventListener("drop", () => (splitDrop.pageBox = null), true);
 
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => {

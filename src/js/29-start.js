@@ -236,21 +236,35 @@
       gBrowser.tabContainer.addEventListener(type, soon);
     }
     window.addEventListener("dragend", () => setTimeout(soon, 450), true);
-
-    setInterval(update, 1000);
+    window.addEventListener("ZenWorkspacesUIUpdate", soon);
+    const tabsBox = document.getElementById("tabbrowser-tabs") || document.getElementById("zen-tabs-wrapper");
+    let edgeRo = null;
+    if (tabsBox) {
+      edgeRo = new ResizeObserver(soon);
+      edgeRo.observe(tabsBox);
+    }
+    window.addEventListener("unload", () => {
+      edgeRo?.disconnect();
+      clearTimeout(late);
+      if (pending) {
+        cancelAnimationFrame(pending);
+      }
+      window.removeEventListener("ZenWorkspacesUIUpdate", soon);
+    });
     soon();
   }
 
   // Little Zen: the toolbar above its page takes the site's colour, as the main window's does
   // (#640), read as the page loads, on a tab switch and as it scrolls; nothing else of Zia's
   function startLittleZen() {
-    const { STATE_STOP, STATE_IS_WINDOW } = Ci.nsIWebProgressListener;
+    const { STATE_START, STATE_STOP, STATE_IS_WINDOW } = Ci.nsIWebProgressListener;
     const { LOCATION_CHANGE_SAME_DOCUMENT, LOCATION_CHANGE_ERROR_PAGE } = Ci.nsIWebProgressListener;
     // (and the address as in the main window: the site's domain and the page's title, #646;
     // Zen's "Open in" pill and container chip stay as Zen draws them)
     safely("createTitleElement", createTitleElement);
     safely("watchTitleOnly", watchTitleOnly);
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      clearScheduledColors();
       snapColorForTab(gBrowser.selectedBrowser);
       scheduleColor(60);
       scheduleColor(400);
@@ -266,7 +280,9 @@
         if (!webProgress.isTopLevel || !(stateFlags & STATE_IS_WINDOW) || browser !== gBrowser.selectedBrowser) {
           return;
         }
-        if (stateFlags & STATE_STOP) {
+        if (stateFlags & STATE_START) {
+          clearScheduledColors();
+        } else if (stateFlags & STATE_STOP) {
           if (isErrorPage(browser)) {
             showColor(ERROR_PAGE_COLOR);
           } else {
@@ -412,6 +428,7 @@
     safely("addTabHoverCards", addTabHoverCards);
 
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      clearScheduledColors();
       const browser = gBrowser.selectedBrowser;
       if (isLoading(browser) && !isErrorPage(browser)) {
         startLoader(0.25,  true);
@@ -445,6 +462,7 @@
           return;
         }
         if (stateFlags & STATE_START) {
+          clearScheduledColors();
           scrollPositions.delete(browser);
           startLoader();
           colorRequestId++;
@@ -521,7 +539,15 @@
       attributes: true,
       attributeFilter: ["breakout-extend"],
     });
-    window.addEventListener("resize", alignOpenedUrlbarSoon);
+    let alignResizeRaf = 0;
+    window.addEventListener("resize", () => {
+      if (!alignResizeRaf) {
+        alignResizeRaf = requestAnimationFrame(() => {
+          alignResizeRaf = 0;
+          alignOpenedUrlbarSoon();
+        });
+      }
+    });
 
     safely("keepWholeUrlSelected", () => keepWholeUrlSelected(urlbar));
     safely("addCopyLinkButton", addCopyLinkButton);
@@ -556,12 +582,19 @@
   if (window.gBrowserInit?.delayedStartupFinished) {
     start();
   } else {
+    const cleanup = () => {
+      try {
+        Services.obs.removeObserver(observer, "browser-delayed-startup-finished");
+      } catch (err) {}
+      window.removeEventListener("unload", cleanup);
+    };
     const observer = (subject) => {
       if (subject === window) {
-        Services.obs.removeObserver(observer, "browser-delayed-startup-finished");
+        cleanup();
         start();
       }
     };
     Services.obs.addObserver(observer, "browser-delayed-startup-finished");
+    window.addEventListener("unload", cleanup, { once: true });
   }
 })();

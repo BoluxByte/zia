@@ -19,27 +19,24 @@ export class ZiaPdfChild extends JSWindowActorChild {
       isViewer =
         !!doc.getElementById("outerContainer") &&
         !!doc.getElementById("toolbarViewer") &&
-        ((doc.nodePrincipal?.spec || "").startsWith("resource://pdf.js") ||
-          !!doc.querySelector('script[src^="resource://pdf.js/"]'));
+        (doc.nodePrincipal?.spec || "").startsWith("resource://pdf.js");
     } catch (err) {
       isViewer = false;
     }
     if (!isViewer) {
       return;
     }
-    console.info("[Zia] PDF view: found Firefox's PDF viewer");
     try {
-      if (!Services.prefs.getBoolPref("zia.pdf.dia-style", true)) {
-        console.info("[Zia] PDF view: switched off in Zia's settings");
+      const enabled = Services.cpmm.sharedData.get("zia:pdf-dia-style");
+      if (enabled === false) {
         return;
       }
     } catch (err) {
-      // no pref yet: on by default
+      // no shared setting yet: on by default
     }
     try {
       const url = "chrome://sine/content/zia/actors/ZiaPdf.sys.mjs" + new URL(import.meta.url).search;
       ChromeUtils.importESModule(url).diaPdf(win);
-      console.info("[Zia] PDF view: applied");
     } catch (err) {
       console.error("[Zia] PDF view:", err);
     }

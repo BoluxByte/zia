@@ -8,8 +8,12 @@ export class ZiaVideoParent extends JSWindowActorParent {
 
   receiveMessage(message) {
     if (message.name === "ZiaVideo:Showing") {
-      this.#browser ??= this.browsingContext?.top?.embedderElement;
-      this.#mark(message.data?.showing);
+      const current = this.browsingContext?.top?.embedderElement || null;
+      if (current !== this.#browser) {
+        this.#mark(false);
+        this.#browser = current;
+      }
+      this.#mark(!!message.data?.showing);
     }
   }
 
@@ -33,5 +37,7 @@ export class ZiaVideoParent extends JSWindowActorParent {
       frames.delete(this);
     }
     browser.toggleAttribute("zia-video", frames.size > 0);
+    const win = browser?.ownerGlobal || browser?.ownerDocument?.defaultView;
+    win?.ziaUpdateVideoInView?.();
   }
 }

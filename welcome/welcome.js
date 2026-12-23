@@ -5,7 +5,7 @@
 
   const WIRES = {
     intro: () => `<div class="stage intro"><div class="light"></div><div class="lockup"><div class="mark">Zia</div></div></div>`,
-    whatsnew: () => `<div class="stage intro whatsnew"><div class="light"></div><div class="lockup"><div class="mark">Zia</div><div class="ver">${version}</div></div></div>`,
+    whatsnew: () => `<div class="stage intro whatsnew"><div class="light"></div><div class="lockup"><div class="mark">Zia</div><div class="ver"></div></div></div>`,
     star: () => `<div class="stage star"><div class="light"></div>
       <div class="btn2"><div class="l"><span class="si"><i class="spark" style="--a:0deg"></i><i class="spark" style="--a:45deg"></i><i class="spark" style="--a:90deg"></i><i class="spark" style="--a:135deg"></i><i class="spark" style="--a:180deg"></i><i class="spark" style="--a:225deg"></i><i class="spark" style="--a:270deg"></i><i class="spark" style="--a:315deg"></i><svg viewBox="0 0 24 24" class="o"><path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873l-6.158 -3.245"/></svg><svg viewBox="0 0 24 24" class="f"><path d="M8.243 7.34l-6.38 .925l-.113 .023a1 1 0 0 0 -.44 1.684l4.622 4.499l-1.09 6.355l-.013 .11a1 1 0 0 0 1.464 .944l5.706 -3l5.693 3l.1 .046a1 1 0 0 0 1.352 -1.1l-1.091 -6.355l4.624 -4.5l.078 -.085a1 1 0 0 0 -.633 -1.62l-6.38 -.926l-2.852 -5.78a1 1 0 0 0 -1.794 0l-2.853 5.78z"/></svg></span><span class="word"><span class="a">Star</span><span class="b">Starred</span></span></div>
       <div class="n"><span class="roll"><span class="a">248</span><span class="b">249</span></span></div></div><svg class="cursor" viewBox="0 0 24 24"><path d="M5.2 3.6c-.7-.3-1.4.4-1.1 1.1l6.9 15.6c.3.8 1.5.7 1.7-.1l1.8-5.6c.1-.3.3-.5.6-.6l5.6-1.8c.8-.2.9-1.4.1-1.7z"/></svg></div>`,
@@ -76,7 +76,7 @@
 
   const FEATURES = {
     intro: { v: WIRES.intro, t: "Welcome to Zia", d: "Dia's look, rebuilt for Zen, plus things neither of them do: tabs you reach by number, a toolbar in each site's colours, four streams in one tab, and a player for whatever's playing." },
-    whatsnew: { v: WIRES.whatsnew, t: "What's new in Zia ${version}", d: "You're up to date. Here's what changed since you last looked." },
+    whatsnew: { v: WIRES.whatsnew, t: "What's new in Zia", d: "You're up to date. Here's what changed since you last looked." },
     star: { v: WIRES.star, t: "Enjoying Zia?", d: "I don't ask for tips or money. If Zia has earned a place in your browser, a star on GitHub is all I'd ask for. It helps other people find it.", gh: true },
     numbers: { v: WIRES.numbers, t: "Numbered tabs", d: "Hold <kbd>⌘</kbd> and every tab shows its number. Type it and let go. Past nine, keep typing: 1 then 2 is tab twelve." },
     undo: { v: WIRES.undo, t: "<kbd>⌘</kbd><kbd>Z</kbd> to undo a close", d: "Works on folders and splits too. They come back where they were, for ten seconds after you close them." },
@@ -117,6 +117,9 @@
     stage.querySelector(".w-page").style.backgroundColor = PAGE_COLORS[i];
   }
 
+  const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
+  const stageActive = (stage) => stage.isConnected && !REDUCED_MOTION.matches && !!stage.closest(".slide.cur");
+
   async function numbersLoop(stage) {
     const rowsList = [...stage.querySelectorAll(".w-side .w-row")];
     const say = stage.querySelector(".say");
@@ -124,15 +127,18 @@
     selectRow(stage, 0, rowsList);
     let n = 0;
     const targets = [2, 0, 4, 1];
-    while (stage.isConnected) {
+    while (stageActive(stage)) {
       const t = targets[n++ % targets.length];
       await wait(900);
+      if (!stageActive(stage)) break;
       stage.classList.add("held");
       await wait(500);
+      if (!stageActive(stage)) break;
       (digit.firstElementChild || digit).textContent = t + 1;
       say.classList.add("on");
       rowsList[t].classList.add("lit");
       await wait(900);
+      if (!stageActive(stage)) break;
       stage.classList.remove("held");
       say.classList.remove("on");
       rowsList[t].classList.remove("lit");
@@ -146,18 +152,22 @@
     const say = stage.querySelector(".say");
     let n = 0;
     const closes = [1, 3];
-    while (stage.isConnected) {
+    while (stageActive(stage)) {
       const c = closes[n++ % closes.length];
       selectRow(stage, c, rowsList);
       await wait(1200);
+      if (!stageActive(stage)) break;
       rowsList[c].classList.add("closed");
       selectRow(stage, c + 1, rowsList);
       await wait(1300);
+      if (!stageActive(stage)) break;
       say.classList.add("on");
       await wait(150);
+      if (!stageActive(stage)) break;
       rowsList[c].classList.remove("closed");
       selectRow(stage, c, rowsList);
       await wait(1100);
+      if (!stageActive(stage)) break;
       say.classList.remove("on");
       await wait(500);
     }
@@ -167,19 +177,22 @@
     const folders = [...stage.querySelectorAll(".fr")];
     const cells = [...stage.querySelectorAll(".ig i")];
     const q = stage.querySelector(".search .q");
-    while (stage.isConnected) {
+    while (stageActive(stage)) {
       folders.forEach((f) => f.classList.remove("set", "on"));
       await wait(900);
       for (const f of folders) {
+        if (!stageActive(stage)) return;
         const name = f.dataset.icon;
         f.classList.add("on");
         for (let i = 1; i <= Math.min(name.length, 6); i++) {
+          if (!stageActive(stage)) return;
           q.textContent = name.slice(0, i).replace(/-/g, " ");
           await wait(90);
         }
         const cell = cells.find((c) => c.dataset.icon === name);
         cell?.classList.add("hit");
         await wait(500);
+        if (!stageActive(stage)) return;
         f.classList.add("set");
         await wait(650);
         cell?.classList.remove("hit");
@@ -194,10 +207,11 @@
   async function splitLoop(stage) {
     const ghost = stage.querySelector(".ghost2");
     const cursor = stage.querySelector(".cursor");
-    while (stage.isConnected) {
+    while (stageActive(stage)) {
       // back to the start without being seen travelling there
       cursor.style.opacity = "0";
       await wait(250);
+      if (!stageActive(stage)) break;
       ghost.style.transition = cursor.style.transition = "none";
       ghost.style.transform = cursor.style.transform = "";
       ghost.style.opacity = "0";
@@ -205,18 +219,23 @@
       void stage.offsetWidth;
       ghost.style.transition = cursor.style.transition = "";
       await wait(650);
+      if (!stageActive(stage)) break;
       cursor.style.opacity = "1";
       ghost.style.opacity = "1";
       await wait(250);
+      if (!stageActive(stage)) break;
       ghost.style.transform = "translate(22cqw, 6cqw) scale(.9)";
       cursor.style.transform = "translate(22cqw, 6cqw)";
       stage.classList.add("drag");
       await wait(1000);
+      if (!stageActive(stage)) break;
       ghost.style.transform = "translate(31cqw, 8cqw) scale(.85)";
       cursor.style.transform = "translate(31cqw, 8cqw)";
       await wait(500);
+      if (!stageActive(stage)) break;
       stage.classList.add("over");
       await wait(900);
+      if (!stageActive(stage)) break;
       ghost.style.opacity = "0";
       stage.classList.remove("drag", "over");
       stage.classList.add("done");
@@ -227,7 +246,7 @@
   async function starLoop(stage) {
     const btn = stage.querySelector(".btn2");
     const cursor = stage.querySelector(".cursor");
-    while (stage.isConnected) {
+    while (stageActive(stage)) {
       cursor.style.transition = "none";
       cursor.style.transform = "";
       cursor.style.opacity = "0";
@@ -235,12 +254,15 @@
       void stage.offsetWidth;
       cursor.style.transition = "";
       await wait(500);
+      if (!stageActive(stage)) break;
       cursor.style.opacity = "1";
-      const b = btn.getBoundingClientRect(), s0 = stage.getBoundingClientRect(), c = cursor.getBoundingClientRect();
+      const b = btn.getBoundingClientRect(), c = cursor.getBoundingClientRect();
       const toX = b.left + b.width * 0.13 - c.left, toY = b.top + b.height * 0.72 - c.top;
       await wait(300);
+      if (!stageActive(stage)) break;
       cursor.style.transform = `translate(${toX}px, ${toY}px)`;
       await wait(950);
+      if (!stageActive(stage)) break;
       btn.classList.add("press");
       await wait(130);
       btn.classList.remove("press");
@@ -255,8 +277,9 @@
     const thumbs = [...stage.querySelectorAll(".thumbs i")];
     const lines = stage.querySelector(".lines");
     let page = 0;
-    while (stage.isConnected) {
+    while (stageActive(stage)) {
       await wait(1900);
+      if (!stageActive(stage)) break;
       page = (page + 1) % thumbs.length;
       thumbs.forEach((t, i) => t.classList.toggle("on", i === page));
       lines.style.transform = `translateY(${-page * 12}cqw)`;
@@ -291,9 +314,10 @@
   // #install on a first install; #update-2.76.0 after a release that asks
   const hash = location.hash.slice(1);
   let mode = hash.startsWith("update") ? "update" : "install";
-  // the version the update tour is for, shown as 2.76
-  let version = (hash.split("-")[1] || "").split(".").slice(0, 2).join(".") || "";
-  const GITHUB = "https://github.com/z1n-k/zia";
+  // the version the update tour is for, shown as 2.76 (strictly numeric)
+  const rawVersion = (hash.split("-")[1] || "").split(".").slice(0, 2).join(".");
+  const version = /^\d+\.\d+$/.test(rawVersion) ? rawVersion : "";
+  const GITHUB = "https://github.com/BoluxByte/zia";
   // Inside Zia the page tells Zia what to do with an event (Zia's own
   // functions can't be handed to it); on its own it opens the link itself
   const inZia = location.protocol === "chrome:";
@@ -324,6 +348,20 @@
     if (mark && typeof window.ziaMetalText === "function") metal = window.ziaMetalText(mark);
   }
 
+  function applyVersion(el, key) {
+    if (key !== "whatsnew" || !version) {
+      return;
+    }
+    const ver = el.querySelector(".ver");
+    if (ver) {
+      ver.textContent = version;
+    }
+    const title = el.querySelector(".title");
+    if (title) {
+      title.textContent = `What's new in Zia ${version}`;
+    }
+  }
+
   function renderTour() {
     const tour = TOURS[mode];
     const el = document.getElementById("tour");
@@ -331,7 +369,7 @@
       <div class="track">${tour.list.map((key) => {
         const f = FEATURES[key];
         return `<section class="slide"><div class="visual">${f.v()}</div>
-          <div class="copy"><div class="title">${f.t.replace("${version}", version)}</div><p class="desc">${f.d}</p></div></section>`;
+          <div class="copy"><div class="title">${f.t}</div><p class="desc">${f.d}</p></div></section>`;
       }).join("")}</div>
       <div class="foot">
         <div class="count"><span class="at">1</span> / ${tour.list.length}</div>
@@ -348,6 +386,7 @@
     gh.addEventListener("click", openGitHub);
     const next = el.querySelector(".foot .next");
     const slides = [...track.children];
+    slides.forEach((sl, i) => applyVersion(sl, tour.list[i]));
     const go = (n) => {
       at = Math.max(0, Math.min(n, count - 1));
       slides.forEach((sl, i) => {
@@ -357,13 +396,15 @@
       });
 
       // the picture starts from the beginning each time you land on it
+      const key = tour.list[at];
       const visual = slides[at].querySelector(".visual");
-      setHTML(visual, FEATURES[tour.list[at]].v());
+      setHTML(visual, FEATURES[key].v());
+      applyVersion(slides[at], key);
       startWires(visual);
       if (ultra) metalMark(visual);
       atEl.textContent = at + 1;
       back.hidden = at === 0;
-      gh.hidden = !FEATURES[tour.list[at]].gh;
+      gh.hidden = !FEATURES[key].gh;
       next.textContent = at === count - 1 ? "Start browsing" : "Next";
     };
     back.addEventListener("click", () => go(at - 1));
@@ -372,6 +413,13 @@
     go(0);
     trimKeys(el);
   }
+
+  const releaseMetal = () => {
+    metal?.destroy();
+    metal = null;
+  };
+  window.addEventListener("pagehide", releaseMetal);
+  window.addEventListener("unload", releaseMetal);
 
 
   // Zia takes the card away when told

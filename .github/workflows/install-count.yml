@@ -5,8 +5,6 @@ name: Install count
 # install with "Count this install" on downloads it once a day (src/js/28v-install-count.js),
 # so a day's rise is about how many installs were in use.
 on:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:

@@ -4,6 +4,32 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.123.0] — 2026-12-23
+
+### Security & Privacy
+
+- Hardened SVG handling: replaced DOM-imported space SVGs with inert `<img>` elements and switched uploaded extension icon sanitization to a strict tag/attribute allowlist.
+- Hardened PDF.js viewer detection (`resource://pdf.js` principal check + `sharedData` pref sync) and replaced `win.JSON.parse` with `Cu.cloneInto`.
+- Added Private Browsing guards to site-color persistence and chrome-process remote artwork fetches; replaced `getSystemPrincipal()` with `createNullPrincipal()` when opening new tabs, split essentials, and Multiview tabs.
+- Hardened Multiview (`docs/multiview/index.html`) with a strict CSP, iframe sandboxing, URL/ID validation, and exact YouTube origin matching.
+- Hardened AI download renaming: stronger secret redaction, HTTPS/loopback endpoint validation, prompt-injection sanitization, 15 MB image cap, dot/reserved-name filename neutralization, and removed `?key=` query params in favor of headers.
+- Disabled install-count telemetry by default on this fork and respected `datareporting.healthreport.uploadEnabled`.
+
+### Updated
+
+- Updated default and fallback AI download-renaming models across OpenAI (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`), Anthropic (`claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`), Gemini (`gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-flash-latest`), Ollama (`gemma3`, `qwen2.5vl`), and OpenRouter; added reasoning-model payload compatibility (`max_completion_tokens`).
+- Fixed multi-condition preference operators in `preferences.json` and default-value fallbacks in Settings.
+- Added light-space overrides for sidebar panels (`zia-sidebar.css`) and `!important` squircle corners on Zia Settings controls.
+
+### Performance & Stability
+
+- Eliminated idle background polling and unnecessary wakeups across Ultra orb/glow engines, Glance thumbnails, edge-glow tracking, essentials room, sidebar panel trees, Welcome animations, and Picture-in-Picture (adaptive polling + Wayland detection).
+- Pruned 7 unused orb modes/presets from the Ultra orb engine and batched Ultra glow fringe drawing onto a single offscreen pass.
+- Capped in-memory caches with LRU eviction across hover-card page pictures (closing evicted `ImageBitmap`s), media/favicon palettes, toolbar color picks, and URL bar icon lookups.
+- Narrowed hot-path MutationObservers and event listeners, rAF-throttled pointer/resize handlers, fixed listener/observer leaks on window `unload`, and fixed native `libobjc` handle cleanup on macOS.
+- Gated macOS-only `will-change`/`backface-visibility` compositing rules under `@media (-moz-platform: macos)` scoped to visible panes, removed permanent `will-change` on idle folder icons, gated Liquid Glass / Ultra Glow / Split Drop Cards / Tidy Downloads CSS by pref, flattened invalid nested `:has()`, and added consolidated `prefers-reduced-motion` support.
+- Added zero-dependency `scripts/verify.mjs` verification suite and CI checks.
+
 ## [2.122.28] — 2026-12-12
 
 ### Added

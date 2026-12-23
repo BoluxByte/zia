@@ -1,14 +1,26 @@
+  function safeNewTabUrl(raw) {
+    try {
+      const url = new URL(raw);
+      return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
   function searchEngineHomePage(engine) {
     try {
       if (engine.searchForm) {
-        return engine.searchForm;
+        const safe = safeNewTabUrl(engine.searchForm);
+        if (safe) {
+          return safe;
+        }
       }
     } catch (err) {
       noteError("new tabs: searchEngineHomePage", err);
     }
     try {
       const prePath = engine.getSubmission("zia").uri.prePath;
-      return prePath ? `${prePath}/` : null;
+      return prePath ? safeNewTabUrl(`${prePath}/`) : null;
     } catch (err) {
       return null;
     }
@@ -62,7 +74,10 @@
     );
   }
 
+  let newTabApplyGen = 0;
+
   async function applyNewTabPage() {
+    const gen = ++newTabApplyGen;
     try {
       const AboutNewTabModule = aboutNewTab();
       if (!newTabSearchEnabled()) {
@@ -73,7 +88,9 @@
           AboutNewTabModule.resetNewTabURL();
           await restoreExtensionNewTab(AboutNewTabModule);
         }
-        ziaNewTabUrl = null;
+        if (gen === newTabApplyGen) {
+          ziaNewTabUrl = null;
+        }
         return;
       }
 
@@ -82,6 +99,9 @@
         ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs").SearchService;
       await search.init();
       const engine = await search.getDefault();
+      if (gen !== newTabApplyGen) {
+        return;
+      }
       searchHomeUrl = (engine && searchEngineHomePage(engine)) || null;
       if (!searchHomeUrl) {
         console.warn("[Zia] Couldn't find the search engine's home page; keeping Zen's new tab page.");
@@ -109,8 +129,12 @@
       return;
     }
     try {
-      browser.loadURI(Services.io.newURI(searchHomeUrl), {
-        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      const uri = Services.io.newURI(searchHomeUrl);
+      if (!uri.schemeIs("http") && !uri.schemeIs("https")) {
+        return;
+      }
+      browser.loadURI(uri, {
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
         loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY,
       });
     } catch (err) {
@@ -268,7 +292,21 @@
   // own search box). For any new tab page, an extension's or Zen's as well as the search
   // engine's: left with the cursor, Zen floated the bar over the middle of the page,
   // the toolbar's address field left empty.
+  function isOpeningNewTab(tab) {
+    const spec = tab?.linkedBrowser?.currentURI?.spec || "";
+    if (!spec || spec === "about:blank" || spec === "about:newtab" || spec === "about:home") {
+      return true;
+    }
+    if (searchHomeUrl && spec === searchHomeUrl) {
+      return true;
+    }
+    return spec === currentNewTabUrl();
+  }
+
   function closeNewTabUrlbar(tab) {
+    if (!isOpeningNewTab(tab)) {
+      return;
+    }
     if (focusAddressBarOnNewTab()) {
       if (searchHomeUrl && newTabSearchEnabled()) {
         keepNewTabUrlbar(tab);

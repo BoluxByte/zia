@@ -686,6 +686,8 @@ void main() {
     gl.attachShader(p, vs);
     gl.attachShader(p, fs);
     gl.linkProgram(p);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
       const log = gl.getProgramInfoLog(p);
       gl.deleteProgram(p);
@@ -794,9 +796,9 @@ void main() {
       instances: [],
       frameCount: 0,
       glowUsers: 0,
-      glowPixels: new Uint8Array(size * size * 4),
-      glowPixelsW: size,
-      glowPixelsH: size,
+      glowPixels: null,
+      glowPixelsW: 0,
+      glowPixelsH: 0,
       failures: 0,
       lingerTimer: 0
     };
@@ -819,6 +821,8 @@ void main() {
       r.glCanvas.addEventListener("webglcontextrestored", r.onRestored, false);
     } catch (e) { /* no events on this canvas */ }
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", teardown, { once: true });
+    window.addEventListener("unload", teardown, { once: true });
     R = r;
     probe = true;
     return r;
@@ -907,7 +911,7 @@ void main() {
     if (t - lastGlowRead < GLOW_READ_MS) return;
     lastGlowRead = t;
     const gl = R.gl, w = R.glCanvas.width, h = R.glCanvas.height;
-    if (R.glowPixelsW !== w || R.glowPixelsH !== h) {
+    if (!R.glowPixels || R.glowPixelsW !== w || R.glowPixelsH !== h) {
       R.glowPixelsW = w; R.glowPixelsH = h; R.glowPixels = new Uint8Array(w * h * 4);
     }
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, R.glowPixels);
@@ -1004,11 +1008,12 @@ void main() {
 
   // ------------------------------------------------------------------ loop
   function startLoop() { // [Ae]
-    if (!R || R.rafId !== 0) return;
+    if (!R || R.rafId !== 0 || R.timerId) return;
     R.rafId = requestAnimationFrame(tick);
   }
   function stopLoop() { // [Qn]
     if (!R) return;
+    if (R.timerId) { clearTimeout(R.timerId); R.timerId = 0; }
     if (R.rafId !== 0) cancelAnimationFrame(R.rafId);
     R.rafId = 0;
   }
@@ -1038,12 +1043,16 @@ void main() {
         if (o.connected && o.visible && (!o.paused || !o.everCopied)) { need = true; break; }
       }
       if (!need) return;
-      r.rafId = requestAnimationFrame(tick);
-      if (t - lastFrameT < FRAME_MS) {
+      const elapsed = t - lastFrameT;
+      if (elapsed < FRAME_MS) {
         // between shader frames only a glow that is mid-fade ticks
         for (const o of r.instances) {
           if (o.glow && o.glowFast && o.visible && !o.paused) o.glowFast = !!glowTick(o.glow, o, t, o.opacityMul * o.glowGain);
         }
+        r.timerId = setTimeout(() => {
+          r.timerId = 0;
+          if (R === r && !r.contextLost) r.rafId = requestAnimationFrame(tick);
+        }, Math.max(16, Math.round(FRAME_MS - elapsed)));
         return;
       }
       lastFrameT = t;
@@ -1063,6 +1072,10 @@ void main() {
         if (o.glow && o.visible && !o.paused) o.glowFast = !!glowTick(o.glow, o, t, o.opacityMul * o.glowGain);
       }
       r.failures = 0;
+      r.timerId = setTimeout(() => {
+        r.timerId = 0;
+        if (R === r && !r.contextLost) r.rafId = requestAnimationFrame(tick);
+      }, FRAME_MS);
     } catch (e) {
       engineError(e);
     }

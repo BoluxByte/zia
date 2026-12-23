@@ -77,13 +77,22 @@
 
     // Letting go, the keys slide back off to the right the way they came
     let leaving = null;
+    let holdTimer = 0;
+    const cancelHold = () => {
+      if (holdTimer) {
+        clearTimeout(holdTimer);
+        holdTimer = 0;
+      }
+    };
     const show = () => {
+      cancelHold();
       clearTimeout(leaving);
       setFlag("zia-tab-numbers-leaving", false);
       tabs = numberTabs();
       setFlag("zia-tab-numbers", true);
     };
     const hide = () => {
+      cancelHold();
       typed = "";
       markTarget();
       if (root.hasAttribute("zia-tab-numbers") && !Services.prefs.getBoolPref(TAB_NUMBERS_ALWAYS_PREF, false)) {
@@ -122,8 +131,14 @@
         "keydown",
         (event) => {
           if (isModKey(event)) {
-            if (!event.repeat && !root.hasAttribute("zia-tab-numbers")) {
-              show();
+            if (!event.repeat && !root.hasAttribute("zia-tab-numbers") && !holdTimer) {
+              // Delay showing numbers slightly so everyday shortcuts (Cmd+C/V/T/W) pay zero layout cost
+              holdTimer = setTimeout(() => {
+                holdTimer = 0;
+                if (Services.focus.activeWindow === window) {
+                  show();
+                }
+              }, 160);
             }
             return;
           }
@@ -132,6 +147,7 @@
           // Cmd/Ctrl+0, the page back to its own size, unless it carries on a number
           // being typed (10, 20…). Held back, the zoom couldn't be reset.
           if (digit === "0" && modHeld(event) && !(typed && startsANumber(`${typed}0`))) {
+            cancelHold();
             return;
           }
           if (digit !== undefined && modHeld(event)) {
@@ -142,11 +158,14 @@
               lastDigit = stamp;
               onDigit(digit);
             }
-          } else if (root.hasAttribute("zia-tab-numbers")) {
-            // Any other shortcut (Cmd+W, Cmd+T…) or key: the keys go, and
-            // nothing is chosen. Closing a tab can lose the letting go of
-            // Cmd, which would otherwise leave them up.
-            hide();
+          } else {
+            cancelHold();
+            if (root.hasAttribute("zia-tab-numbers")) {
+              // Any other shortcut (Cmd+W, Cmd+T…) or key: the keys go, and
+              // nothing is chosen. Closing a tab can lose the letting go of
+              // Cmd, which would otherwise leave them up.
+              hide();
+            }
           }
         },
         options

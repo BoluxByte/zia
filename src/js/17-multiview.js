@@ -4,7 +4,15 @@
   // on the repo's GitHub Pages (YouTube and Twitch only play embeds on a real
   // web address). The videos live in the page's address, so it survives
   // restarts.
-  const MULTIVIEW_URL = "https://z1n-k.github.io/zia/multiview/";
+  const MULTIVIEW_DEFAULT_URL = "https://z1n-k.github.io/zia/multiview/";
+  const multiviewBaseUrl = () => {
+    try {
+      const override = Services.prefs.getStringPref("zia.multiview.url", "").trim();
+      return override && /^https:\/\//i.test(override) ? override : MULTIVIEW_DEFAULT_URL;
+    } catch (err) {
+      return MULTIVIEW_DEFAULT_URL;
+    }
+  };
   const MULTIVIEW_PREF = "zia.multiview";
   const MULTIVIEW_COLOR_PREF = "zia.multiview.icon-color";
   const MULTIVIEW_MAX = 4;
@@ -13,7 +21,7 @@
     "directory", "videos", "settings", "search", "p", "downloads", "jobs", "turbo",
     "subscriptions", "inventory", "wallet", "drops", "friends", "messages", "login", "signup",
   ]);
-  const KICK_RESERVED = new Set(["categories", "browse", "following", "search", "dashboard", "settings", "category"]);
+  const KICK_RESERVED = new Set(["categories", "browse", "following", "search", "dashboard", "settings", "category", "video", "videos", "clips"]);
 
   // A video (the page it's on, its own file, where it's up to) as a Multiview
   // entry: [kind, id, seconds or 0].
@@ -34,7 +42,7 @@
       return id && /^[\w-]{6,}$/.test(id) ? ["yt", id, at] : null;
     }
     if (host === "youtu.be") {
-      return parts[0] ? ["yt", parts[0], at] : null;
+      return parts[0] && /^[\w-]{6,}$/.test(parts[0]) ? ["yt", parts[0], at] : null;
     }
     if (host === "clips.twitch.tv" && parts[0]) {
       return ["twc", parts[0] === "embed" ? url.searchParams.get("clip") : parts[0], 0];
@@ -95,7 +103,7 @@
   // cards show it by name rather than as a github.io address.
   function isMultiviewURI(uri) {
     try {
-      return !!uri?.spec?.startsWith(MULTIVIEW_URL);
+      return !!uri?.spec?.startsWith(multiviewBaseUrl());
     } catch (err) {
       return false;
     }
@@ -114,7 +122,14 @@
         const [body, title] = item.split(";");
         const [head, at] = body.split("@");
         const [kind, id] = head.split(":");
-        return kind && id ? [kind, decodeURIComponent(id), Number(at) || 0, title ? decodeURIComponent(title) : ""] : null;
+        if (!kind || !id) {
+          return null;
+        }
+        try {
+          return [kind, decodeURIComponent(id), Math.max(0, Number(at) || 0), title ? decodeURIComponent(title) : ""];
+        } catch (err) {
+          return null;
+        }
       })
       .filter(Boolean);
   }
@@ -145,7 +160,7 @@
       ([kind, id, at, title]) =>
         `${kind}:${encodeURIComponent(id)}${at ? `@${Math.floor(at)}` : ""}${title ? `;${encodeURIComponent(title)}` : ""}`
     );
-    return `${MULTIVIEW_URL}#${[`~${multiviewColor()}`, ...items].join(",")}`;
+    return `${multiviewBaseUrl()}#${[`~${multiviewColor()}`, ...items].join(",")}`;
   }
 
   // Only the address's # part changes, so the page updates without
@@ -153,7 +168,7 @@
   function setMultiviewSpec(tab, spec) {
     if (tab.linkedBrowser.currentURI.spec !== spec) {
       tab.linkedBrowser.fixupAndLoadURIString(spec, {
-        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
       });
     }
   }
@@ -173,7 +188,7 @@
   }
 
   function isMultiviewTab(tab) {
-    return tab?.linkedBrowser?.currentURI?.spec?.startsWith(MULTIVIEW_URL);
+    return tab?.linkedBrowser?.currentURI?.spec?.startsWith(multiviewBaseUrl());
   }
 
   // Adds a video, or with `replace` puts it in that video's place; the other
@@ -182,7 +197,7 @@
     const tab = findMultiviewTab();
     if (!tab) {
       gBrowser.selectedTab = gBrowser.addTrustedTab(multiviewSpec([entry]), {
-        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+        triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({}),
       });
       return;
     }

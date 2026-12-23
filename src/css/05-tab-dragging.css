@@ -21,7 +21,7 @@
 
 /* Zen's drop line: Zia's gap shows where a tab lands instead. The Library's
    drags are Zen's, and keep it (Zen puts it inside the space's column there) */
-#zen-drag-indicator:not(.zen-library-space-tabs > #zen-drag-indicator) {
+:root[zia-dragging-tab] #zen-drag-indicator:not(.zen-library-space-tabs > #zen-drag-indicator) {
   display: none !important;
 }
 
@@ -63,7 +63,8 @@
    the folder's contents then, and the tab's glow was cut off for a moment
    (a folder Zia's own opening holds is clipped by its height). */
 zen-folder[collapsed][has-active] > .tab-group-container,
-zen-folder:has(> .tab-group-container > :is(.tabbrowser-tab, tab-group[split-view-group]):is([selected], [visuallyselected], :has(.tabbrowser-tab[selected]))) > .tab-group-container:not([zia-folder-holding]) {
+zen-folder:has(> .tab-group-container > :is(.tabbrowser-tab, tab-group[split-view-group]):is([selected], [visuallyselected])) > .tab-group-container:not([zia-folder-holding]),
+zen-folder:has(> .tab-group-container > tab-group[split-view-group] .tabbrowser-tab[selected]) > .tab-group-container:not([zia-folder-holding]) {
   --zia-glow-room: calc(-1 * (var(--zia-active-glow-blur) + var(--zia-active-glow-spread) + var(--zia-active-glow-reach)));
   overflow: visible !important;
   clip-path: inset(var(--zia-glow-room));
@@ -398,4 +399,18 @@ zen-split-fake-tab {
   color: rgb(255, 255, 255);
   font: 600 10px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabbrowser-tab[zia-opening="true"]:not([zen-essential]),
+  .tabbrowser-tab[zia-essential-enter="true"] > .tab-stack {
+    animation: none !important;
+  }
+
+  :is(#tabs-newtab-button, #vertical-tabs-newtab-button)[zia-shift],
+  .pinned-tabs-container-separator[zia-shift],
+  #tabbrowser-tabs :is(.tabbrowser-tab, .tab-group-label-container, zen-folder)[zia-shift],
+  :root[zia-dragging-tab] :is(#zen-essentials, .zen-essentials-container) {
+    transition: none !important;
+  }
 }

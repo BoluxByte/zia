@@ -39,6 +39,7 @@
   // Zen's tap leaves the timing to macOS, which never plays it with the fingers
   // held still; this asks AppKit to play it now (null where it can't).
   let tapNow;
+  let tapObjc = null;
   function nativeTapNow() {
     if (tapNow !== undefined) {
       return tapNow;
@@ -57,13 +58,30 @@
       const sendFeedback = objc.declare("objc_msgSend", ctypes.default_abi, ctypes.void_t, id, id, ctypes.long, ctypes.unsigned_long);
       const manager = getClass("NSHapticFeedbackManager");
       if (manager.isNull()) {
+        objc.close();
         return tapNow;
       }
       const performer = send(manager, selector("defaultPerformer"));
+      if (performer.isNull()) {
+        objc.close();
+        return tapNow;
+      }
+      tapObjc = objc;
       const perform = selector("performFeedbackPattern:performanceTime:");
       // NSHapticFeedbackPatternAlignment (1), as Zen's; NSHapticFeedbackPerformanceTimeNow (1)
       tapNow = () => sendFeedback(performer, perform, 1, 1);
+      window.addEventListener("unload", () => {
+        if (tapObjc) {
+          try {
+            tapObjc.close();
+          } catch (err) {}
+          tapObjc = null;
+          tapNow = undefined;
+        }
+      }, { once: true });
     } catch (err) {
+      tapObjc?.close();
+      tapObjc = null;
       noteError("swipe arrow: native tap", err);
     }
     return tapNow;

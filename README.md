@@ -18,16 +18,16 @@ A [Sine](https://github.com/CosmoCreeper/Sine) mod that reshapes Zen Browser fro
 
 </div>
 
-> [!IMPORTANT]
-> **Zia is no longer maintained.** v2.122.28 is the last release. It still installs and works with the Zen versions it was tested on, but future Zen updates may break it, and there won't be fixes. The code is [MIT licensed](LICENSE), so you're welcome to fork it.
+> [!NOTE]
+> **Maintained fork of [`z1n-k/zia`](https://github.com/z1n-k/zia)** (MIT licensed), continuing development past v2.122.28 with security hardening, updated AI models, and performance improvements.
 
-![Zia](https://raw.githubusercontent.com/z1n-k/zia/readme-images/hero.webp)
+![Zia](https://raw.githubusercontent.com/BoluxByte/zia/readme-images/hero.webp)
 
 ## Install
 
 1. Install [Sine](https://github.com/CosmoCreeper/Sine).
 2. In Zen, open **Settings → Sine Mods**, and in Sine's settings turn on **installing JS from unofficial sources**.
-3. Paste `z1n-k/zia` into the box under the marketplace, then restart Zen.
+3. Paste `BoluxByte/zia` into the box under the marketplace, then restart Zen.
 
 Zia works with all three of Zen's layouts: **Sidebar and Top Toolbar**, **Only Sidebar** and **Collapsed Sidebar**. If Zia doesn't load, open `about:support` and click **Clear startup cache**.
 
@@ -41,8 +41,8 @@ Zia works with all three of Zen's layouts: **Sidebar and Top Toolbar**, **Only S
 The page and its toolbar are one rounded card. The toolbar takes the colour of the site you're on.
 
 <p>
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/toolbar-light.webp" alt="The toolbar on a light page" width="49%">
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/toolbar-dark.webp" alt="The toolbar on a dark page" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/toolbar-light.webp" alt="The toolbar on a light page" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/toolbar-dark.webp" alt="The toolbar on a dark page" width="49%">
 </p>
 
 <!-- IMAGE nav-buttons.gif (800×200, ~4s loop): back, forward and reload animating -->
@@ -78,8 +78,8 @@ Short rows, one size of text, nothing extra. It sits at the top or the bottom, c
 Essentials become tiles, a space's colour carries through, and folders get colours, covers and a gentle spring.
 
 <p>
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/sidebar.png" alt="Essentials and folders in the sidebar" width="49%">
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/space-colour.png" alt="A coloured space carried through the sidebar" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/sidebar.png" alt="Essentials and folders in the sidebar" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/space-colour.png" alt="A coloured space carried through the sidebar" width="49%">
 </p>
 
 <!-- IMAGE tab-drag.gif (600×900, ~5s): a tab dragged into a folder, then onto the essentials, where it becomes a tile -->
@@ -93,7 +93,7 @@ Essentials become tiles, a space's colour carries through, and folders get colou
 - **Cmd/Ctrl+Z** reopens what you just closed, folders and splits included.
 - Space icons at the foot of the sidebar can shrink to dots, each showing as you point at it.
 
-<img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/tab-numbers.webp" alt="Holding Cmd: each essential and tab shows its number" width="360">
+<img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/tab-numbers.webp" alt="Holding Cmd: each essential and tab shows its number" width="360">
 
 </details>
 
@@ -105,8 +105,8 @@ Essentials become tiles, a space's colour carries through, and folders get colou
 - **Bookmark Folder** in its right-click menu saves it whole, subfolders included.
 
 <p>
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/folder-icon-tinted.png" alt="A tinted folder, open, its sheets fanned out" width="49%">
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/folder-icon-empty.png" alt="An empty folder with its Drag tabs here slot" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/folder-icon-tinted.png" alt="A tinted folder, open, its sheets fanned out" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/folder-icon-empty.png" alt="An empty folder with its Drag tabs here slot" width="49%">
 </p>
 
 </details>
@@ -116,7 +116,7 @@ Essentials become tiles, a space's colour carries through, and folders get colou
 
 5,166 [Tabler](https://tabler.io/icons) icons for folders and spaces, with a search that knows their tags, or an SVG of your own.
 
-<img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/icon-picker.png" alt="The icon picker" width="360">
+<img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/icon-picker.png" alt="The icon picker" width="360">
 
 </details>
 
@@ -128,8 +128,8 @@ Zen's link preview gets its own look: a card that springs from an essential, or 
 Links can open in Glance as you click them: every link, or only links to other sites. Shift+click opens a new tab instead.
 
 <p>
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/glance-essential.png" alt="A glance card from an essential" width="49%">
-  <img src="https://raw.githubusercontent.com/z1n-k/zia/readme-images/glance-tab-picture.png" alt="A glanced page tucked under its tab" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/glance-essential.png" alt="A glance card from an essential" width="49%">
+  <img src="https://raw.githubusercontent.com/BoluxByte/zia/readme-images/glance-tab-picture.png" alt="A glanced page tucked under its tab" width="49%">
 </p>
 
 </details>
@@ -138,25 +138,25 @@ Links can open in Glance as you click them: every link, or only links to other s
 
 The compact sidebar, hover cards and address pop-up are frosted, the page blurred behind them. Over a playing video they turn solid, which keeps the video's colours; **Blur over video** keeps the glass. The sidebar can let your desktop show through, too.
 
-![The compact sidebar as frosted glass over a photo](https://raw.githubusercontent.com/z1n-k/zia/readme-images/glass-compact-sidebar.webp)
+![The compact sidebar as frosted glass over a photo](https://raw.githubusercontent.com/BoluxByte/zia/readme-images/glass-compact-sidebar.webp)
 
 ### Split view, by dragging
 
 Drag a tab over the page and drop cards rise either side. Each site gets its own toolbar.
 
-![Dragging a tab into a split](https://raw.githubusercontent.com/z1n-k/zia/readme-images/split-drag.png)
+![Dragging a tab into a split](https://raw.githubusercontent.com/BoluxByte/zia/readme-images/split-drag.png)
 
 ### Music, in its colours
 
 A player card with the artwork and a soft glow in its colours, and sound bars on playing tabs.
 
-![The music player card](https://raw.githubusercontent.com/z1n-k/zia/readme-images/music-card.png)
+![The music player card](https://raw.githubusercontent.com/BoluxByte/zia/readme-images/music-card.png)
 
 ### Picture-in-picture, out of the way
 
 Just the video until you hover. Throw it at a screen edge, or right-click it, to tuck it away. Tucked, it can peek out in full as you point at it, and a playing video can pop out as you leave its tab.
 
-![Picture-in-picture with its controls](https://raw.githubusercontent.com/z1n-k/zia/readme-images/pip-controls.webp)
+![Picture-in-picture with its controls](https://raw.githubusercontent.com/BoluxByte/zia/readme-images/pip-controls.webp)
 
 <!-- IMAGE pip-tuck.gif (1200×700, ~5s): the window thrown at the edge, tucking, then pulled back out -->
 
@@ -164,7 +164,7 @@ Just the video until you hover. Throw it at a screen edge, or right-click it, to
 
 Right-click a video and choose **Add to Multiview**. Up to four videos or live streams share one tab.
 
-![Multiview with four videos](https://raw.githubusercontent.com/z1n-k/zia/readme-images/multiview-wall.webp)
+![Multiview with four videos](https://raw.githubusercontent.com/BoluxByte/zia/readme-images/multiview-wall.webp)
 
 ### And more
 
@@ -267,7 +267,7 @@ Open **Zia Settings** from the **⋯** menu, or find them under Zia in Sine. Alm
 | The service's key, model and address | Per service |
 | Renaming log | Off |
 | **Install count** | — |
-| Count this install | On |
+| Count this install | Off |
 | **Welcome tour** | — |
 | Tour after updates | On |
 | Show the welcome tour | Off |
@@ -304,7 +304,7 @@ Mostly as defaults, so a value you set yourself in `about:config` is kept. The e
 ## Good to know
 
 - Zia is tested on macOS, Windows and Linux, and looks its best in dark mode.
-- **Install count:** once a day, Zia downloads a tiny file from this repository so GitHub can count how many use it. Nothing about you or your browsing is sent, and there's no ID. Turn it off with **Count this install** in Zia Settings.
+- **Install count:** disabled by default on this fork (and respects Firefox's `datareporting.healthreport.uploadEnabled`).
 - Other mods may conflict. If something looks off, turn them off and add them back one at a time.
 
 <details>
@@ -317,6 +317,6 @@ Zia follows your system's reduced motion setting. To let Zen animate anyway, add
 <details>
 <summary>For developers</summary>
 
-`zia.uc.js` and `chrome.css` are built from the parts in `src/js` and `src/css`, one file per feature. Edit the parts, then run `scripts/build.sh`. `scripts/build.sh --check` runs on every push.
+`zia.uc.js` and `chrome.css` are built from the parts in `src/js` and `src/css`, one file per feature. Edit the parts, then run `node scripts/verify.mjs --build` (or `scripts/build.sh`). Both `scripts/build.sh --check` and `node scripts/verify.mjs` run on every push.
 
 </details>

@@ -7,9 +7,11 @@
    (the trick from Floaty UI, as for the address pop-up): only then, as an HDR video drawn
    that way loses its HDR (#561). Not while the page shows a video, as the compact
    sidebar (16-compact-mode) */
-:root:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(findbar:not([hidden])) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  :root:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay):has(findbar:not([hidden])) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 findbar {

@@ -130,7 +130,8 @@
           "value": true
         }
       }
-    ]
+    ],
+    "operator": "AND"
   },
   {
     "type": "checkbox",
@@ -497,11 +498,18 @@
     "conditions": [
       {
         "if": {
+          "property": "zia.urlbar.zia-look",
+          "value": true
+        }
+      },
+      {
+        "if": {
           "property": "zia.urlbar.dia-style",
           "value": true
         }
       }
-    ]
+    ],
+    "operator": "AND"
   },
   {
     "type": "checkbox",
@@ -509,6 +517,12 @@
     "property": "zia.urlbar.site-color",
     "defaultValue": false,
     "conditions": [
+      {
+        "if": {
+          "property": "zia.urlbar.zia-look",
+          "value": true
+        }
+      },
       {
         "if": {
           "property": "zia.urlbar.dia-style",
@@ -542,7 +556,8 @@
           "value": false
         }
       }
-    ]
+    ],
+    "operator": "AND"
   },
   {
     "type": "checkbox",
@@ -1015,20 +1030,20 @@
     "type": "dropdown",
     "label": "OpenAI model",
     "property": "extensions.downloads.openai_model",
-    "defaultValue": "gpt-4.1-mini",
+    "defaultValue": "gpt-6-luna",
     "description": "Models available for your OpenAI key. The list is fetched from OpenAI when a key is set.",
     "options": [
       {
-        "value": "gpt-4.1-mini",
-        "label": "GPT-4.1 Mini"
+        "value": "gpt-6-luna",
+        "label": "GPT-6 Luna"
       },
       {
-        "value": "gpt-4.1",
-        "label": "GPT-4.1"
+        "value": "gpt-6.1-terra",
+        "label": "GPT-6.1 Terra"
       },
       {
-        "value": "gpt-4o",
-        "label": "GPT-4o"
+        "value": "gpt-6.2-sol",
+        "label": "GPT-6.2 Sol"
       }
     ],
     "conditions": [
@@ -1074,20 +1089,20 @@
     "type": "dropdown",
     "label": "Anthropic model",
     "property": "extensions.downloads.anthropic_model",
-    "defaultValue": "claude-sonnet-4-0",
-    "description": "Models available for your Anthropic key. The list is fetched from Anthropic when a key is set.",
+    "defaultValue": "claude-haiku-5-5",
+    "description": "Models available for your Anthropic key. The model list loads when a key is set.",
     "options": [
       {
-        "value": "claude-sonnet-4-0",
-        "label": "Claude Sonnet 4"
+        "value": "claude-haiku-5-5",
+        "label": "Claude Haiku 5.5"
       },
       {
-        "value": "claude-opus-4-0",
-        "label": "Claude Opus 4"
+        "value": "claude-sonnet-5-6",
+        "label": "Claude Sonnet 5.6"
       },
       {
-        "value": "claude-3-5-haiku-latest",
-        "label": "Claude 3.5 Haiku Latest"
+        "value": "claude-opus-5-6",
+        "label": "Claude Opus 5.6"
       }
     ],
     "conditions": [
@@ -1133,20 +1148,20 @@
     "type": "dropdown",
     "label": "Gemini model",
     "property": "extensions.downloads.google_model",
-    "defaultValue": "gemini-2.5-flash",
+    "defaultValue": "gemini-3.8-flash",
     "description": "Models available for your Google key. The list is fetched from Google when a key is set.",
     "options": [
       {
-        "value": "gemini-2.5-flash",
-        "label": "Gemini 2.5 Flash"
+        "value": "gemini-3.8-flash",
+        "label": "Gemini 3.8 Flash"
       },
       {
-        "value": "gemini-2.5-pro",
-        "label": "Gemini 2.5 Pro"
+        "value": "gemini-3.5-flash-lite",
+        "label": "Gemini 3.5 Flash-Lite"
       },
       {
-        "value": "gemini-2.0-flash",
-        "label": "Gemini 2.0 Flash"
+        "value": "gemini-flash-latest",
+        "label": "Gemini Flash Latest"
       }
     ],
     "conditions": [
@@ -1200,6 +1215,14 @@
         "label": "llama3.2"
       },
       {
+        "value": "gemma3",
+        "label": "gemma3"
+      },
+      {
+        "value": "qwen2.5vl",
+        "label": "qwen2.5vl"
+      },
+      {
         "value": "mistral",
         "label": "mistral"
       },
@@ -1251,20 +1274,24 @@
     "type": "dropdown",
     "label": "OpenRouter model",
     "property": "extensions.downloads.openrouter_model",
-    "defaultValue": "openai/gpt-4.1-mini",
+    "defaultValue": "openai/gpt-6-luna",
     "description": "Models available for your OpenRouter key. The list is fetched from OpenRouter when a key is set.",
     "options": [
       {
-        "value": "openai/gpt-4.1-mini",
-        "label": "OpenAI GPT-4.1 Mini"
+        "value": "openai/gpt-6-luna",
+        "label": "OpenAI GPT-6 Luna"
       },
       {
-        "value": "anthropic/claude-sonnet-4",
-        "label": "Anthropic Claude Sonnet 4"
+        "value": "google/gemini-3.8-flash",
+        "label": "Google Gemini 3.8 Flash"
       },
       {
-        "value": "google/gemini-2.5-flash",
-        "label": "Google Gemini 2.5 Flash"
+        "value": "anthropic/claude-haiku-5-5",
+        "label": "Anthropic Claude Haiku 5.5"
+      },
+      {
+        "value": "mistralai/mistral-small-latest",
+        "label": "Mistral Small Latest"
       }
     ],
     "conditions": [
@@ -1333,12 +1360,12 @@
     "type": "dropdown",
     "label": "Endpoint model",
     "property": "extensions.downloads.openai_compat_model",
-    "defaultValue": "openai/gpt-4.1-mini",
+    "defaultValue": "openai/gpt-6-luna",
     "description": "Models advertised by your endpoint. The list is fetched when an API key is set.",
     "options": [
       {
-        "value": "openai/gpt-4.1-mini",
-        "label": "openai/gpt-4.1-mini"
+        "value": "openai/gpt-6-luna",
+        "label": "openai/gpt-6-luna"
       }
     ],
     "conditions": [
@@ -1382,7 +1409,7 @@
     "label": "Count this install (once a day, with nothing about you or your browsing)",
     "property": "zia.install-count",
     "since": "2.113.0",
-    "defaultValue": true
+    "defaultValue": false
   },
   {
     "type": "separator",

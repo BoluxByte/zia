@@ -152,7 +152,6 @@
   --zia-space-name-tint: 25%;
   /* (no shadow round the page: Olly, 23 Nov) */
   --zia-card-shadow: none;
-  --zia-hover-card-shadow: none;
   --zia-color-fade: 0.15s;
   /* the toolbar's ink, with a faint touch of the site's hue (zia.uc.js
      sets the hue and strength, and darkens it on a bright colour it'd
@@ -171,10 +170,10 @@
     --zia-sq-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0.00 100.00 L100.00 100.00 L99.92 96.07 L99.69 92.15 L99.31 88.25 L98.77 84.36 L98.08 80.49 L97.24 76.66 L96.25 72.86 L95.11 69.10 L93.82 65.39 L92.39 61.73 L90.81 58.13 L89.10 54.60 L87.25 51.14 L85.26 47.75 L83.15 44.44 L80.90 41.22 L78.53 38.09 L76.04 35.06 L73.43 32.12 L70.71 29.29 L67.88 26.57 L64.94 23.96 L61.91 21.47 L58.78 19.10 L55.56 16.85 L52.25 14.74 L48.86 12.75 L45.40 10.90 L41.87 9.19 L38.27 7.61 L34.61 6.18 L30.90 4.89 L27.14 3.75 L23.34 2.76 L19.51 1.92 L15.64 1.23 L11.75 0.69 L7.85 0.31 L3.93 0.08 L0.00 0.00 Z'/%3E%3C/svg%3E");
     --zia-sq-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M100.00 0.00 L0.00 0.00 L0.08 3.93 L0.31 7.85 L0.69 11.75 L1.23 15.64 L1.92 19.51 L2.76 23.34 L3.75 27.14 L4.89 30.90 L6.18 34.61 L7.61 38.27 L9.19 41.87 L10.90 45.40 L12.75 48.86 L14.74 52.25 L16.85 55.56 L19.10 58.78 L21.47 61.91 L23.96 64.94 L26.57 67.88 L29.29 70.71 L32.12 73.43 L35.06 76.04 L38.09 78.53 L41.22 80.90 L44.44 83.15 L47.75 85.26 L51.14 87.25 L54.60 89.10 L58.13 90.81 L61.73 92.39 L65.39 93.82 L69.10 95.11 L72.86 96.25 L76.66 97.24 L80.49 98.08 L84.36 98.77 L88.25 99.31 L92.15 99.69 L96.07 99.92 L100.00 100.00 Z'/%3E%3C/svg%3E");
     --zia-sq-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0.00 0.00 L100.00 0.00 L99.92 3.93 L99.69 7.85 L99.31 11.75 L98.77 15.64 L98.08 19.51 L97.24 23.34 L96.25 27.14 L95.11 30.90 L93.82 34.61 L92.39 38.27 L90.81 41.87 L89.10 45.40 L87.25 48.86 L85.26 52.25 L83.15 55.56 L80.90 58.78 L78.53 61.91 L76.04 64.94 L73.43 67.88 L70.71 70.71 L67.88 73.43 L64.94 76.04 L61.91 78.53 L58.78 80.90 L55.56 83.15 L52.25 85.26 L48.86 87.25 L45.40 89.10 L41.87 90.81 L38.27 92.39 L34.61 93.82 L30.90 95.11 L27.14 96.25 L23.34 97.24 L19.51 98.08 L15.64 98.77 L11.75 99.31 L7.85 99.69 L3.93 99.92 L0.00 100.00 Z'/%3E%3C/svg%3E");
-    --zia-row-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M100.00 100.00 L0.00 100.00 L0.08 96.07 L0.31 92.15 L0.69 88.25 L1.23 84.36 L1.92 80.49 L2.76 76.66 L3.75 72.86 L4.89 69.10 L6.18 65.39 L7.61 61.73 L9.19 58.13 L10.90 54.60 L12.75 51.14 L14.74 47.75 L16.85 44.44 L19.10 41.22 L21.47 38.09 L23.96 35.06 L26.57 32.12 L29.29 29.29 L32.12 26.57 L35.06 23.96 L38.09 21.47 L41.22 19.10 L44.44 16.85 L47.75 14.74 L51.14 12.75 L54.60 10.90 L58.13 9.19 L61.73 7.61 L65.39 6.18 L69.10 4.89 L72.86 3.75 L76.66 2.76 L80.49 1.92 L84.36 1.23 L88.25 0.69 L92.15 0.31 L96.07 0.08 L100.00 0.00 Z'/%3E%3C/svg%3E");
-    --zia-row-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0.00 100.00 L100.00 100.00 L99.92 96.07 L99.69 92.15 L99.31 88.25 L98.77 84.36 L98.08 80.49 L97.24 76.66 L96.25 72.86 L95.11 69.10 L93.82 65.39 L92.39 61.73 L90.81 58.13 L89.10 54.60 L87.25 51.14 L85.26 47.75 L83.15 44.44 L80.90 41.22 L78.53 38.09 L76.04 35.06 L73.43 32.12 L70.71 29.29 L67.88 26.57 L64.94 23.96 L61.91 21.47 L58.78 19.10 L55.56 16.85 L52.25 14.74 L48.86 12.75 L45.40 10.90 L41.87 9.19 L38.27 7.61 L34.61 6.18 L30.90 4.89 L27.14 3.75 L23.34 2.76 L19.51 1.92 L15.64 1.23 L11.75 0.69 L7.85 0.31 L3.93 0.08 L0.00 0.00 Z'/%3E%3C/svg%3E");
-    --zia-row-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M100.00 0.00 L0.00 0.00 L0.08 3.93 L0.31 7.85 L0.69 11.75 L1.23 15.64 L1.92 19.51 L2.76 23.34 L3.75 27.14 L4.89 30.90 L6.18 34.61 L7.61 38.27 L9.19 41.87 L10.90 45.40 L12.75 48.86 L14.74 52.25 L16.85 55.56 L19.10 58.78 L21.47 61.91 L23.96 64.94 L26.57 67.88 L29.29 70.71 L32.12 73.43 L35.06 76.04 L38.09 78.53 L41.22 80.90 L44.44 83.15 L47.75 85.26 L51.14 87.25 L54.60 89.10 L58.13 90.81 L61.73 92.39 L65.39 93.82 L69.10 95.11 L72.86 96.25 L76.66 97.24 L80.49 98.08 L84.36 98.77 L88.25 99.31 L92.15 99.69 L96.07 99.92 L100.00 100.00 Z'/%3E%3C/svg%3E");
-    --zia-row-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0.00 0.00 L100.00 0.00 L99.92 3.93 L99.69 7.85 L99.31 11.75 L98.77 15.64 L98.08 19.51 L97.24 23.34 L96.25 27.14 L95.11 30.90 L93.82 34.61 L92.39 38.27 L90.81 41.87 L89.10 45.40 L87.25 48.86 L85.26 52.25 L83.15 55.56 L80.90 58.78 L78.53 61.91 L76.04 64.94 L73.43 67.88 L70.71 70.71 L67.88 73.43 L64.94 76.04 L61.91 78.53 L58.78 80.90 L55.56 83.15 L52.25 85.26 L48.86 87.25 L45.40 89.10 L41.87 90.81 L38.27 92.39 L34.61 93.82 L30.90 95.11 L27.14 96.25 L23.34 97.24 L19.51 98.08 L15.64 98.77 L11.75 99.31 L7.85 99.69 L3.93 99.92 L0.00 100.00 Z'/%3E%3C/svg%3E");
+    --zia-row-tl: var(--zia-sq-tl);
+    --zia-row-tr: var(--zia-sq-tr);
+    --zia-row-bl: var(--zia-sq-bl);
+    --zia-row-br: var(--zia-sq-br);
   }
 }
 
@@ -2277,7 +2276,7 @@ tab-group[split-view-group]:has(.tabbrowser-tab[zia-split-of]) {
 
 /* Zen's drop line: Zia's gap shows where a tab lands instead. The Library's
    drags are Zen's, and keep it (Zen puts it inside the space's column there) */
-#zen-drag-indicator:not(.zen-library-space-tabs > #zen-drag-indicator) {
+:root[zia-dragging-tab] #zen-drag-indicator:not(.zen-library-space-tabs > #zen-drag-indicator) {
   display: none !important;
 }
 
@@ -2319,7 +2318,8 @@ tab-group[split-view-group]:has(.tabbrowser-tab[zia-split-of]) {
    the folder's contents then, and the tab's glow was cut off for a moment
    (a folder Zia's own opening holds is clipped by its height). */
 zen-folder[collapsed][has-active] > .tab-group-container,
-zen-folder:has(> .tab-group-container > :is(.tabbrowser-tab, tab-group[split-view-group]):is([selected], [visuallyselected], :has(.tabbrowser-tab[selected]))) > .tab-group-container:not([zia-folder-holding]) {
+zen-folder:has(> .tab-group-container > :is(.tabbrowser-tab, tab-group[split-view-group]):is([selected], [visuallyselected])) > .tab-group-container:not([zia-folder-holding]),
+zen-folder:has(> .tab-group-container > tab-group[split-view-group] .tabbrowser-tab[selected]) > .tab-group-container:not([zia-folder-holding]) {
   --zia-glow-room: calc(-1 * (var(--zia-active-glow-blur) + var(--zia-active-glow-spread) + var(--zia-active-glow-reach)));
   overflow: visible !important;
   clip-path: inset(var(--zia-glow-room));
@@ -2654,6 +2654,20 @@ zen-split-fake-tab {
   color: rgb(255, 255, 255);
   font: 600 10px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabbrowser-tab[zia-opening="true"]:not([zen-essential]),
+  .tabbrowser-tab[zia-essential-enter="true"] > .tab-stack {
+    animation: none !important;
+  }
+
+  :is(#tabs-newtab-button, #vertical-tabs-newtab-button)[zia-shift],
+  .pinned-tabs-container-separator[zia-shift],
+  #tabbrowser-tabs :is(.tabbrowser-tab, .tab-group-label-container, zen-folder)[zia-shift],
+  :root[zia-dragging-tab] :is(#zen-essentials, .zen-essentials-container) {
+    transition: none !important;
+  }
 }
 @property --zia-folder-bottom-extra {
   syntax: "<length>";
@@ -3301,11 +3315,15 @@ zen-split-fake-tab {
   color: inherit;
 }
 
-#zia-space-label > .zia-space-svg svg {
+#zia-space-label > .zia-space-svg > :is(svg, img.zia-space-svg-img) {
   display: block;
   width: 16px;
   height: 16px;
+  object-fit: contain;
   color: inherit;
+  -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity;
+  fill: currentColor;
+  stroke: currentColor;
 }
 
 /* Windows draws a tab's site icon a point and a half left of the folders'
@@ -3786,10 +3804,6 @@ zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-gro
     transform-origin: 50% 100%;
     background: linear-gradient(180deg, color-mix(in srgb, var(--fi-accent) 55%, rgba(255, 255, 255, 0.55)), color-mix(in srgb, var(--fi-accent) 45%, rgba(255, 255, 255, 0.35)) 55%, rgba(255, 255, 255, 0.55));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
-    /* drawn as its own layer always: Firefox draws it so (a touch softer)
-       while it tips, and went back to drawing it flat the moment it landed
-       shut, its bright lower edge sharpening with a snap */
-    will-change: transform;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 66' preserveAspectRatio='none'%3E%3Cpath d='M1 14.5 Q1 1.2 14.5 1.2 Q50 -1.2 85.5 1.2 Q99 1.2 99 14.5 Q100.35 33.5 96.9 52.5 Q96.2 64.8 82.5 64.8 Q50 67.2 17.5 64.8 Q3.8 64.8 3.1 52.5 Q-0.35 33.5 1 14.5 Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
   }
 
@@ -3802,10 +3816,6 @@ zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-gro
     border-radius: 0.06em;
     opacity: 0;
     transform-origin: 50% 100%;
-    /* drawn as its own layer always, as the front is: Firefox drew a sheet
-       so while it slid back down as the folder closed, then flat the moment
-       it landed, snapped half a pixel to the whole pixel */
-    will-change: transform;
   }
 
   /* (alone, its insets in whole pixels: at 0.16em its edges fell between
@@ -3894,9 +3904,9 @@ zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-gro
   /* one or the other shows; crossing three and four, the old one shrinks and
      blurs away and the new one grows out of a blur into focus, running a
      touch past full size */
-  :is(zen-folder, tab-group)[zia-fi-full] > .tab-group-label-container .zia-fi-fold,
-  :is(zen-folder, tab-group):not([zia-fi-full]) > .tab-group-label-container .zia-fb {
-    opacity: 0;
+  :is(zen-folder, tab-group)[zia-fi-full] > .tab-group-label-container .zia-fi-fold:not([zia-morph-out]),
+  :is(zen-folder, tab-group):not([zia-fi-full]) > .tab-group-label-container .zia-fb:not([zia-morph-out]) {
+    display: none;
   }
 
   @keyframes zia-fi-morph-out {
@@ -3958,8 +3968,6 @@ zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-gro
     filter: brightness(calc(0.8 + var(--i) * 0.028));
     box-shadow: 0 -0.006em 0 rgba(0, 0, 0, 0.1), -0.008em 0 0.016em rgba(0, 0, 0, 0.22), 0.008em 0 0.016em rgba(0, 0, 0, 0.14);
     transition: transform 0.4s var(--fi-spring), translate 0.35s var(--fi-soft);
-    /* (its own layer always, as the folder's sheets: no snap as it lands) */
-    will-change: transform;
 
     &[zia-on] {
       opacity: 1;
@@ -4042,6 +4050,13 @@ zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-gro
     background: linear-gradient(180deg, color-mix(in srgb, var(--fi-accent) 55%, rgba(255, 255, 255, 0.7)), color-mix(in srgb, var(--fi-accent) 62%, rgba(255, 255, 255, 0.45)));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0.02em 0.035em rgba(0, 0, 0, 0.22);
     transition: transform 0.32s var(--fi-spring), bottom 0.35s var(--fi-soft);
+  }
+
+  /* Promote folder layers only while actively animating or hovered */
+  :is(zen-folder, tab-group) > .tab-group-label-container:hover :is(.zia-fi-front, .zia-fi-sheet, .zia-fb-sheet, .zia-fb-lid),
+  :is(zen-folder, tab-group):is([zia-fi-drop], [zia-fi-lift]) > .tab-group-label-container :is(.zia-fi-front, .zia-fi-sheet),
+  .zia-fb-sheet:is([zia-fall], [zia-rise]),
+  .zia-fi[zia-fb-peek] .zia-fb-lid {
     will-change: transform;
   }
 
@@ -4547,9 +4562,11 @@ zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-gro
 
   /* the page behind a card blurs too (the compositing trick from Floaty UI), only while
      one is up: drawn that way, an HDR video loses its HDR, washed out (#561) */
-  :root:not([zia-video]):has(> :is(#zia-tab-card, #zia-folder-card, #zia-tip-card):not([hidden])) #tabbrowser-tabpanels .browserSidebarContainer {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root:not([zia-video]):has(> :is(#zia-tab-card, #zia-folder-card, #zia-tip-card):not([hidden])) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 
@@ -5377,6 +5394,7 @@ zen-workspace arrowscrollbox::part(scrollbox) {
 }
 }
 
+@media -moz-pref("zia.split.drop-cards") {
 #zia-split-drop {
   position: fixed;
   left: var(--zia-drop-left, 0px);
@@ -5552,6 +5570,7 @@ zen-workspace arrowscrollbox::part(scrollbox) {
     display: block;
   }
 }
+}
 
 :root:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] {
   --zia-split-pad: 3px;
@@ -5687,9 +5706,11 @@ tab-group[split-view-group] .tab-group-container > .tabbrowser-tab::after {
    (the trick from Floaty UI, as for the address pop-up): only then, as an HDR video drawn
    that way loses its HDR (#561). Not while the page shows a video, as the compact
    sidebar (16-compact-mode) */
-:root:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(findbar:not([hidden])) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  :root:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay):has(findbar:not([hidden])) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 findbar {
@@ -7332,9 +7353,11 @@ findbar {
        drawn as a layer Firefox composites itself, it can. (From Floaty UI.) Only
        while the sidebar or toolbar is out over it (as Zen shows them): drawn that
        way, an HDR video loses its HDR, washed out (#561) */
-    &:is([zen-renaming-tab="true"], :has(#navigator-toolbox:is([zen-has-hover], [zen-user-show], [zen-has-empty-tab], [flash-popup], [has-popup-menu], [movingtab], [zen-compact-mode-active], [animate="true"])), :has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu], [zen-compact-mode-active]))) #tabbrowser-tabpanels .browserSidebarContainer {
-      will-change: transform !important;
-      backface-visibility: hidden !important;
+    @media (-moz-platform: macos) {
+      &:is([zen-renaming-tab="true"], :has(#navigator-toolbox:is([zen-has-hover], [zen-user-show], [zen-has-empty-tab], [flash-popup], [has-popup-menu], [movingtab], [zen-compact-mode-active], [animate="true"])), :has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu], [zen-compact-mode-active]))) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay) {
+        will-change: transform !important;
+        backface-visibility: hidden !important;
+      }
     }
   }
 }
@@ -7485,52 +7508,7 @@ zen-folder .tab-reset-button {
 }
 /* The pop-up is light in a light space and dark in a dark one, as Zen's theme is (25-sidebar-paint's
    zia-light): it went by the setting for web pages' light or dark, so a dark theme on a light
-   system got a white pop-up (#562) */
-:root[zia-light]:not([privatebrowsingmode="temporary"]) #urlbar[breakout-extend]:not([zia-classic], [zia-pop-site]) {
-  color-scheme: light !important;
-  color: rgb(28, 28, 30) !important;
-  --zia-urlbar-open-bg: rgb(248, 249, 250) !important;
-  --toolbar-field-color: rgb(28, 28, 30) !important;
-  --toolbar-field-focus-color: rgb(28, 28, 30) !important;
-  --urlbarView-highlight-background: rgba(28, 28, 30, 0.09) !important;
-  --urlbarView-highlight-color: rgb(28, 28, 30) !important;
-
-  & > .urlbar-background {
-    background: rgb(248, 249, 250) !important;
-    outline: none !important;
-    box-shadow: var(--zia-glass-edge-light), 0 16px 48px rgba(0, 0, 0, 0.2) !important;
-  }
-
-  & .urlbar-input,
-  & .urlbarView,
-  & .urlbarView-title,
-  & .urlbarView-title strong {
-    color: rgb(28, 28, 30) !important;
-  }
-
-  & .urlbar-input::placeholder {
-    color: rgb(100, 103, 108) !important;
-    opacity: 1 !important;
-  }
-
-  & :is(.urlbarView-url, .urlbarView-action, .urlbarView-title-separator, .urlbarView-tags) {
-    color: rgb(90, 94, 100) !important;
-  }
-
-  & .urlbar-icon,
-  & .urlbarView-shortcutContent {
-    color: rgb(28, 28, 30) !important;
-    fill: currentColor !important;
-  }
-
-  & .urlbarView-row:hover {
-    background-color: rgba(28, 28, 30, 0.05) !important;
-  }
-
-  & .urlbarView-row[selected] {
-    background-color: rgba(28, 28, 30, 0.09) !important;
-  }
-}
+   system got a white pop-up (#562). Light toolbar pop-ups share the same rules below. */
 
 /* The pop-up's icons in its light look: the search glass by the typing and
    the rows' globes and glasses stayed white */
@@ -7757,9 +7735,11 @@ zen-folder .tab-reset-button {
      while the pop-up is open: drawn that way, an HDR video loses its HDR,
      washed out (#561). Not while the page shows a video, as the compact
      sidebar (16-compact-mode) */
-  :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 
@@ -8601,9 +8581,11 @@ zen-folder .tab-reset-button {
    Zia's blurs (the compact sidebar, the hover cards, the address pop-up)
    stopped seeing through to the page. Drawn by Firefox itself, like the
    page is for them (the compositing trick from Floaty UI). */
-#sidebar-box:not([hidden]) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  #sidebar-box:not([hidden]) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 /* On the same side as the tab sidebar (both left, or both right), the two
@@ -8858,9 +8840,11 @@ zen-folder .tab-reset-button {
 
   /* (the page under it as a layer Firefox composites itself, so the blur sees it, while
      it's there: as the cards, 07-hover-cards, not over a video) */
-  :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(#zia-swipe) {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay):has(#zia-swipe) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 
@@ -10352,9 +10336,11 @@ zen-workspace-creation {
 /* (the page under them as a layer Firefox composites itself, so the blur sees it, while
    they're up: as the address pop-up's, 18-light-pop-up-and-late-overrides; not over a
    video, as the compact sidebar, 16-compact-mode) */
-:root:not(#zia-none):not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(screenshots-buttons):not(:has([hidden] screenshots-buttons)) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  :root:not(#zia-none):not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay):has(screenshots-buttons):not(:has([hidden] screenshots-buttons)) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 :root[zia-light]:not(#zia-none) screenshots-buttons {
@@ -10387,6 +10373,7 @@ zen-workspace-creation {
    file was called, with Undo and close as Zia's small buttons; under it the
    file, as a highlighted pop-up row, with its picture, new name and size.
    Out of the way while the Library or its download stack is open. */
+@media -moz-pref("zia.features.tidy-downloads") {
 #zia-rename-card {
   /* (solid, in the space's own colour, as the music card's is: see-through
      it showed the music card under it, and a fixed grey looked off on a
@@ -10527,12 +10514,8 @@ zen-workspace-creation {
 
 /* the file's picture here and in the Library button's corner, in Zia's
    squircle (with an id, to beat the rule that rounds every corner) */
-:root:not(#zia-none) :is(#zia-rename-card .zia-rc-icon, #library-button-badge:not([downloading]), #zen-library-download-list .zen-library-download-badge:not([downloading])) {
+:root:not(#zia-none) #zia-rename-card .zia-rc-icon {
   corner-shape: var(--zia-squircle) !important;
-}
-
-:root:not(#zia-none) #library-button-badge:not([downloading]) {
-  border-radius: calc(4px * var(--zia-squircle-grow)) !important;
 }
 
 .zia-rc-name {
@@ -10587,6 +10570,16 @@ zen-workspace-creation {
     background-color: rgba(255, 255, 255, 0.2);
   }
 }
+}
+
+/* Zen's Library download badges keep Zia's squircle even when Tidy Downloads is off */
+:root:not(#zia-none) :is(#library-button-badge:not([downloading]), #zen-library-download-list .zen-library-download-badge:not([downloading])) {
+  corner-shape: var(--zia-squircle) !important;
+}
+
+:root:not(#zia-none) #library-button-badge:not([downloading]) {
+  border-radius: calc(4px * var(--zia-squircle-grow)) !important;
+}
 /* Zia's glass, as macOS Tahoe's: its edge on essentials, the hover
    cards, the split cards, the address pop-up, the sidebar flying out in
    compact mode and the Library's buttons (each in its own part, with
@@ -10602,92 +10595,101 @@ zen-workspace-creation {
    round carries the light and dark ones on round the corners, where they
    would otherwise stop short. */
 :root {
-  --zia-glass-edge-dark:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
-    -0.5px 0 0.5px rgba(0, 0, 0, 0.5),
-    0.5px 0 0.5px rgba(0, 0, 0, 0.5),
-    0 0 0.5px 0.25px rgba(0, 0, 0, 0.25);
-  --zia-glass-edge-light:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
-    -0.5px 0 0.5px rgba(0, 0, 0, 0.14),
-    0.5px 0 0.5px rgba(0, 0, 0, 0.14),
-    0 0 0.5px 0.25px rgba(0, 0, 0, 0.06);
-  --zia-glass-edge: var(--zia-glass-edge-dark);
-  /* the same with a faint light line down the sides in place of the dark
-     ones (on the sides only, as they were, so the top and bottom stay as
-     bright as everywhere else), for the find bar and the hover cards,
-     whose dark sides went nowhere against a dark sidebar or page (light
-     mode: just softer dark sides) */
-  --zia-glass-edge-lit-dark:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
-    -0.5px 0 0.5px rgba(255, 255, 255, 0.16),
-    0.5px 0 0.5px rgba(255, 255, 255, 0.16);
-  --zia-glass-edge-soft-light:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
-    -0.5px 0 0.5px rgba(0, 0, 0, 0.08),
-    0.5px 0 0.5px rgba(0, 0, 0, 0.08),
-    0 0 0.5px 0.25px rgba(0, 0, 0, 0.04);
-  --zia-glass-edge-lit: var(--zia-glass-edge-lit-dark);
-  /* a touch thicker (and softer: dimmer lights, lighter dark sides), for
-     the glass tile inside a selected essential, whose thin edge got lost
-     against its colour, and the glance card on an essential */
-  --zia-glass-edge-thick-dark:
-    inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.21),
-    inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.19),
-    inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.075),
-    inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.06),
-    -1px 0 0.5px rgba(0, 0, 0, 0.4),
-    1px 0 0.5px rgba(0, 0, 0, 0.4),
-    0 0 0.5px 0.5px rgba(0, 0, 0, 0.2);
-  --zia-glass-edge-thick-light:
-    inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.66),
-    inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.52),
-    inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.22),
-    inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.16),
-    -1px 0 0.5px rgba(0, 0, 0, 0.11),
-    1px 0 0.5px rgba(0, 0, 0, 0.11),
-    0 0 0.5px 0.5px rgba(0, 0, 0, 0.05);
-  --zia-glass-edge-thick: var(--zia-glass-edge-thick-dark);
+  --zia-glass-edge-dark: 0 0 transparent;
+  --zia-glass-edge-light: 0 0 transparent;
+  --zia-glass-edge: 0 0 transparent;
+  --zia-glass-edge-lit-dark: 0 0 transparent;
+  --zia-glass-edge-soft-light: 0 0 transparent;
+  --zia-glass-edge-lit: 0 0 transparent;
+  --zia-glass-edge-thick-dark: 0 0 transparent;
+  --zia-glass-edge-thick-light: 0 0 transparent;
+  --zia-glass-edge-thick: 0 0 transparent;
   --zia-glass-pop-lift: 0 16px 48px rgba(0, 0, 0, 0.5);
-
-  /* Pressed, light under the pointer, as on Tahoe's buttons: about a
-     seventh white right under it, falling away fast from there (the 30%
-     midpoint) and then softly across the button to a faint wash, so it's
-     clear where it's pressed even on a small tile; on in a couple of
-     frames, following the pointer while held, fading a quarter of a
-     second after it's let go (zia.uc.js marks the press, sets where it is
-     and eases its strength) */
   --zia-glass-press-light: rgba(255, 255, 255, 0.15);
   --zia-glass-press-wash: rgba(255, 255, 255, 0.03);
 }
 
 :root[zia-light] {
-  --zia-glass-edge: var(--zia-glass-edge-light);
-  --zia-glass-edge-lit: var(--zia-glass-edge-soft-light);
-  --zia-glass-edge-thick: var(--zia-glass-edge-thick-light);
   --zia-glass-pop-lift: 0 16px 48px rgba(0, 0, 0, 0.2);
   --zia-glass-press-light: rgba(255, 255, 255, 0.62);
   --zia-glass-press-wash: rgba(255, 255, 255, 0.12);
 }
 
-/* The press light (not on Clear, whose icon is its background picture; on a
-   Library section not yet chosen, its hover tile) */
-:root:not(#zia-none) .tabbrowser-tab[zen-essential][zia-glass-press] > .tab-stack > .tab-background,
-:root:not(#zia-none) zen-library [zia-glass-press]:is(.zen-library-filter-button, .zen-library-filter-done, .zen-library-filter-chip, .zia-library-rail):not(.zia-library-clear),
-:root:not(#zia-none) zen-library .zen-library-tab[zia-glass-press]::before {
-  background-image: radial-gradient(circle 60px at var(--zia-press-x, 50%) var(--zia-press-y, 50%), var(--zia-press-light, transparent), 30%, var(--zia-press-wash, transparent)) !important;
+@media -moz-pref("zia.glass") {
+  :root {
+    --zia-glass-edge-dark:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
+      -0.5px 0 0.5px rgba(0, 0, 0, 0.5),
+      0.5px 0 0.5px rgba(0, 0, 0, 0.5),
+      0 0 0.5px 0.25px rgba(0, 0, 0, 0.25);
+    --zia-glass-edge-light:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
+      -0.5px 0 0.5px rgba(0, 0, 0, 0.14),
+      0.5px 0 0.5px rgba(0, 0, 0, 0.14),
+      0 0 0.5px 0.25px rgba(0, 0, 0, 0.06);
+    --zia-glass-edge: var(--zia-glass-edge-dark);
+    /* the same with a faint light line down the sides in place of the dark
+       ones (on the sides only, as they were, so the top and bottom stay as
+       bright as everywhere else), for the find bar and the hover cards,
+       whose dark sides went nowhere against a dark sidebar or page (light
+       mode: just softer dark sides) */
+    --zia-glass-edge-lit-dark:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
+      -0.5px 0 0.5px rgba(255, 255, 255, 0.16),
+      0.5px 0 0.5px rgba(255, 255, 255, 0.16);
+    --zia-glass-edge-soft-light:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
+      -0.5px 0 0.5px rgba(0, 0, 0, 0.08),
+      0.5px 0 0.5px rgba(0, 0, 0, 0.08),
+      0 0 0.5px 0.25px rgba(0, 0, 0, 0.04);
+    --zia-glass-edge-lit: var(--zia-glass-edge-lit-dark);
+    /* a touch thicker (and softer: dimmer lights, lighter dark sides), for
+       the glass tile inside a selected essential, whose thin edge got lost
+       against its colour, and the glance card on an essential */
+    --zia-glass-edge-thick-dark:
+      inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.21),
+      inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.19),
+      inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.075),
+      inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.06),
+      -1px 0 0.5px rgba(0, 0, 0, 0.4),
+      1px 0 0.5px rgba(0, 0, 0, 0.4),
+      0 0 0.5px 0.5px rgba(0, 0, 0, 0.2);
+    --zia-glass-edge-thick-light:
+      inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.66),
+      inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.52),
+      inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.22),
+      inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.16),
+      -1px 0 0.5px rgba(0, 0, 0, 0.11),
+      1px 0 0.5px rgba(0, 0, 0, 0.11),
+      0 0 0.5px 0.5px rgba(0, 0, 0, 0.05);
+    --zia-glass-edge-thick: var(--zia-glass-edge-thick-dark);
+  }
+
+  :root[zia-light] {
+    --zia-glass-edge: var(--zia-glass-edge-light);
+    --zia-glass-edge-lit: var(--zia-glass-edge-soft-light);
+    --zia-glass-edge-thick: var(--zia-glass-edge-thick-light);
+  }
+
+  /* The press light (not on Clear, whose icon is its background picture; on a
+     Library section not yet chosen, its hover tile) */
+  :root:not(#zia-none) .tabbrowser-tab[zen-essential][zia-glass-press] > .tab-stack > .tab-background,
+  :root:not(#zia-none) zen-library [zia-glass-press]:is(.zen-library-filter-button, .zen-library-filter-done, .zen-library-filter-chip, .zia-library-rail):not(.zia-library-clear),
+  :root:not(#zia-none) zen-library .zen-library-tab[zia-glass-press]::before {
+    background-image: radial-gradient(circle 60px at var(--zia-press-x, 50%) var(--zia-press-y, 50%), var(--zia-press-light, transparent), 30%, var(--zia-press-wash, transparent)) !important;
+  }
 }
 /* Zia's glass is an option (zia.glass), off unless it's turned on. Off,
    everything it touches looks as it did before it came in (2.93): no glass
@@ -10698,18 +10700,6 @@ zen-workspace-creation {
    card on an essential, the split cards and the find bar. The squircle
    corners stay either way. */
 @media not -moz-pref("zia.glass") {
-  :root:not(#zia-none) {
-    --zia-glass-edge-dark: 0 0 transparent;
-    --zia-glass-edge-light: 0 0 transparent;
-    --zia-glass-edge-lit-dark: 0 0 transparent;
-    --zia-glass-edge-soft-light: 0 0 transparent;
-    --zia-glass-edge-thick-dark: 0 0 transparent;
-    --zia-glass-edge-thick-light: 0 0 transparent;
-    --zia-glass-edge: 0 0 transparent;
-    --zia-glass-edge-lit: 0 0 transparent;
-    --zia-glass-edge-thick: 0 0 transparent;
-  }
-
   /* the fine shine round each essential (not the chosen one), the
      Library's sliding tile and its Filter, Clear and Done, as it was: a hairline
      ring, brightest along the middle of each side, fading into the
@@ -10896,6 +10886,7 @@ zen-workspace-creation {
      --zia-glow-band-opacity      the line along the bend
      --zia-glow-core-opacity      the white epicentre (light theme) */
 
+@media -moz-pref("zia.ultra") {
 .zia-glow {
   /* written every frame by glow.js; these are the first-frame values */
   --zg-w: 1;
@@ -11039,6 +11030,14 @@ zen-workspace-creation {
   inset: 0;
   clip-path: var(--zg-clip-below, none);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .zia-glow,
+  .zia-glow[data-on] {
+    transition-duration: 0.01s;
+  }
+}
+}
 /* Zia Settings (zia.uc.js, 28u-settings-page.js), drawn as Zia draws the sidebar and its
    cards: the card as a hover card (its colour, squircle and glass edge), the sections down
    the side as tabs (the one in view lit as the selected tab), the settings as tab rows,
@@ -11093,7 +11092,7 @@ zen-workspace-creation {
     width: min(820px, 100vw - 48px);
     height: min(600px, 100vh - 48px);
     border-radius: calc(var(--zia-tab-card-radius) * var(--zia-squircle-grow));
-    corner-shape: var(--zia-squircle);
+    corner-shape: var(--zia-squircle) !important;
     background: var(--zia-tab-card-bg);
     box-shadow: var(--zia-glass-edge), 0 24px 60px rgba(0, 0, 0, 0.45);
     overflow: hidden;
@@ -11128,7 +11127,7 @@ zen-workspace-creation {
     height: var(--zia-tab-height);
     padding: 0 11px;
     border-radius: calc(var(--zia-tab-radius) * var(--zia-squircle-grow));
-    corner-shape: var(--zia-squircle);
+    corner-shape: var(--zia-squircle) !important;
     background: var(--zia-set-field);
 
     & svg {
@@ -11170,7 +11169,7 @@ zen-workspace-creation {
     height: 28px;
     padding: 0;
     border-radius: calc(var(--zia-close-radius) * var(--zia-squircle-grow));
-    corner-shape: var(--zia-squircle);
+    corner-shape: var(--zia-squircle) !important;
     display: grid;
     place-items: center;
     background: transparent;
@@ -11221,7 +11220,7 @@ zen-workspace-creation {
     overflow: hidden;
     text-overflow: ellipsis;
     border-radius: calc(var(--zia-tab-radius) * var(--zia-squircle-grow));
-    corner-shape: var(--zia-squircle);
+    corner-shape: var(--zia-squircle) !important;
     background: transparent;
     cursor: pointer;
 
@@ -11275,7 +11274,7 @@ zen-workspace-creation {
     min-height: var(--zia-tab-height);
     padding: 8px 12px;
     border-radius: calc(var(--zia-tab-radius) * var(--zia-squircle-grow));
-    corner-shape: var(--zia-squircle);
+    corner-shape: var(--zia-squircle) !important;
 
     &:has(.zia-set-switch) {
       cursor: pointer;
@@ -11371,7 +11370,7 @@ zen-workspace-creation {
     margin: 0 !important;
     border: 0 !important;
     border-radius: calc(var(--zia-close-radius) * var(--zia-squircle-grow)) !important;
-    corner-shape: var(--zia-squircle);
+    corner-shape: var(--zia-squircle) !important;
     padding: 0 10px !important;
     background: var(--zia-set-field) !important;
     box-shadow: none !important;
@@ -11516,5 +11515,52 @@ zen-workspace-creation {
   & .tabbrowser-tab > .tab-stack > .tab-background,
   & tab-group[split-view-group] > .tab-group-container {
     --zia-active-glow-color: transparent !important;
+  }
+}
+/* Consolidated reduced-motion fallback for Zia UI transitions and ambient animations
+   in files that do not define their own @media (prefers-reduced-motion: reduce) block. */
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    #urlbar,
+    #urlbar > .urlbar-background,
+    #zia-tab-card,
+    #zia-folder-card,
+    #zia-tip-card,
+    #zia-rename-card,
+    #zia-welcome,
+    #zia-welcome *,
+    #zia-loading-bar,
+    .zia-orb,
+    .zia-library-rail,
+    .zen-library-media-item,
+    .zen-media-card,
+    .zen-media-card *,
+    .zia-glance-ghost,
+    .zia-glance-thumb-exit-card,
+    .zia-toolbar-color-overlay,
+    #zen-compact-mode-toolbar,
+    #zen-appcontent-navbar-wrapper,
+    #navigator-toolbox,
+    .zia-site-panel,
+    .zia-new-space-form,
+    .zia-script-notice,
+    findbar,
+    .tabbrowser-tab[zia-morph] > .tab-stack > :is(.tab-background, .tab-content),
+    tab-group[split-view-group][zia-morph] > .tab-group-container
+  ) {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
+  }
+
+  :is(
+    .zia-split-zone,
+    #zia-split-drag-picture,
+    .zia-glance-ghost,
+    .zia-library-rail,
+    .zen-media-card .zia-ring-fill
+  ) {
+    transition: none !important;
   }
 }

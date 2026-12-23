@@ -2,6 +2,7 @@
   let movedIndicator = null;
   let movedFromSpace = null;
   let spaceAttrObserver = null;
+  let observedSpaceEl = null;
   const MIRRORED_SPACE_ATTRS = ["haspinnedtabs", "collapsedpinnedtabs"];
   // Where the open space's name and icon show: "top" of the sidebar, beside the window
   // buttons; the "icon" only there (with none, the slot has nothing to show); above the tabs,
@@ -116,7 +117,8 @@
       return;
     }
     // Only the browser's and mods' own icon files: never a web address or a
-    // file elsewhere on the computer.
+    // file elsewhere on the computer. Shown via <img> (SVG-as-image sandbox)
+    // so untrusted SVG markup never enters the chrome DOM directly.
     if (!isOwnIconUrl(icon)) {
       mark?.remove();
       return;
@@ -132,34 +134,18 @@
       return;
     }
     svgSlot.dataset.src = icon;
-    svgSlot.replaceChildren();
-    fetch(icon)
-      .then((response) => response.text())
-      .then((source) => {
-        if (svgSlot.dataset.src !== icon) {
-          return;
-        }
-        // (only a real SVG is parsed: anything else, or a file still
-        // carrying the build's # lines, logged an XML parsing error for
-        // every space)
-        const svgText = svgSourceOf(source);
-        if (!svgText) {
-          return;
-        }
-        const colored = svgText
-          .replace(/context-(?:fill|stroke)-opacity/g, "1")
-          .replace(/context-(?:fill|stroke)/g, "currentColor")
-          .replace(/\b(fill|stroke)="(?:#000(?:000)?|black)"/gi, '$1="currentColor"')
-          .replace(/(fill|stroke)\s*:\s*(?:#000(?:000)?|black)/gi, "$1:currentColor");
-        const parsed = new DOMParser().parseFromString(colored, "image/svg+xml");
-        const node = parsed.documentElement;
-        if (!node || node.localName !== "svg") {
-          return;
-        }
-        cleanSvg(node);
-        svgSlot.replaceChildren(document.importNode(node, true));
-      })
-      .catch(() => {});
+    const img = document.createElementNS(XHTML_NS, "img");
+    img.className = "zia-space-svg-img";
+    img.alt = "";
+    img.setAttribute("aria-hidden", "true");
+    img.addEventListener("error", () => {
+      if (svgSlot.dataset.src === icon) {
+        label.removeAttribute("zia-has-svg");
+        svgSlot.remove();
+      }
+    }, { once: true });
+    img.src = icon;
+    svgSlot.replaceChildren(img);
   }
 
   const OWN_ICON_SCHEMES = ["chrome:", "resource:"];
@@ -169,24 +155,6 @@
       return OWN_ICON_SCHEMES.includes(new URL(icon, "chrome://browser/content/browser.xhtml").protocol);
     } catch (err) {
       return false;
-    }
-  }
-
-  // An icon is only shapes: drop anything that could run or load something
-  // before it goes into the browser's own window.
-  function cleanSvg(svg) {
-    for (const node of svg.querySelectorAll("script, foreignObject, iframe, embed, object, audio, video")) {
-      node.remove();
-    }
-    for (const node of [svg, ...svg.querySelectorAll("*")]) {
-      for (const attr of [...node.attributes]) {
-        const name = attr.name.toLowerCase();
-        const value = attr.value.trim().toLowerCase();
-        const isLink = name === "href" || name.endsWith(":href") || name === "src";
-        if (name.startsWith("on") || (isLink && !value.startsWith("#")) || value.startsWith("javascript:")) {
-          node.removeAttributeNode(attr);
-        }
-      }
     }
   }
 
@@ -218,6 +186,8 @@
     if (inList) {
       indicator = null;
       spaceAttrObserver?.disconnect();
+      spaceAttrObserver = null;
+      observedSpaceEl = null;
       mirrorSpaceAttributes(null);
     }
 
@@ -249,11 +219,15 @@
     const blank = !!label && (place === "none" || (place === "icon" && !label.matches("[zia-has-icon], [zia-has-svg]")));
     setAttr(workspaceSlot, "zia-blank", blank ? "true" : null);
 
-    spaceAttrObserver?.disconnect();
     mirrorSpaceAttributes(space);
-    if (space) {
-      spaceAttrObserver = new MutationObserver(() => mirrorSpaceAttributes(space));
-      spaceAttrObserver.observe(space, { attributes: true, attributeFilter: MIRRORED_SPACE_ATTRS });
+    if (space !== observedSpaceEl) {
+      spaceAttrObserver?.disconnect();
+      spaceAttrObserver = null;
+      observedSpaceEl = space;
+      if (space) {
+        spaceAttrObserver = new MutationObserver(() => mirrorSpaceAttributes(space));
+        spaceAttrObserver.observe(space, { attributes: true, attributeFilter: MIRRORED_SPACE_ATTRS });
+      }
     }
     setFlag("zia-workspace-slot", !!indicator);
   }

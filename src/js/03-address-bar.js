@@ -108,13 +108,17 @@
   let typedValue = "";
 
   // A site's address with nothing after it ends in a bare "/", which Zia
-  // leaves off: youtube.com, not youtube.com/.
-  const BARE_SLASH = /^([^/?#\s]+)\/$/;
+  // leaves off: youtube.com, not youtube.com/. Single-label intranet hosts
+  // keep their scheme and trailing slash so editing doesn't turn them into searches.
+  const BARE_SLASH = /^([^/?#\s]+\.[^/?#\s]+)\/$/;
 
   function plainAddress(value) {
     // (with "Full address" on, the address as it is: Firefox's own trimming, browser.urlbar.
     // trimHttps, decides on its scheme, #519)
     if (typeof value !== "string" || Services.prefs.getBoolPref(FULL_URL_PREF, false)) {
+      return value;
+    }
+    if (/^https?:\/\/[^/?#.:]+(?:\/|$)/i.test(value)) {
       return value;
     }
     return value.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(BARE_SLASH, "$1");
@@ -217,23 +221,23 @@
     // selecting only part of it ("youtub"). Unless the pointer itself moved,
     // that click selects the whole address however the text moved under it.
     let pressedAt = null;
+    let lastPointer = null;
+    const onPointerMove = (event) => {
+      lastPointer = pressedAt ? { x: event.screenX, y: event.screenY } : null;
+    };
+    const stopPointerMove = () => {
+      window.removeEventListener("mousemove", onPointerMove, true);
+    };
     urlbar.addEventListener(
       "mousedown",
       (event) => {
         pressedAt = holdWholeSelection ? { x: event.screenX, y: event.screenY } : null;
         lastPointer = null;
-      },
-      true
-    );
-    // While that click is held, a drag Firefox reads into the moving text is
-    // undone as it happens, before it's drawn (only fixed on release, the
-    // part-selection showed for a moment first). A real drag moves the
-    // pointer, and is left alone.
-    let lastPointer = null;
-    window.addEventListener(
-      "mousemove",
-      (event) => {
-        lastPointer = pressedAt ? { x: event.screenX, y: event.screenY } : null;
+        if (pressedAt) {
+          window.addEventListener("mousemove", onPointerMove, true);
+        } else {
+          stopPointerMove();
+        }
       },
       true
     );
@@ -256,6 +260,8 @@
       (event) => {
         const press = pressedAt;
         pressedAt = null;
+        holdWholeSelection = false;
+        stopPointerMove();
         if (!press || event.button !== 0 || Math.hypot(event.screenX - press.x, event.screenY - press.y) > 4) {
           return;
         }
@@ -272,6 +278,7 @@
     const release = () => {
       holdWholeSelection = false;
       pressedAt = null;
+      stopPointerMove();
     };
     urlbar.addEventListener("keydown", release, true);
     input.addEventListener("input", release);
@@ -410,9 +417,26 @@
     for (const item of navBar.querySelectorAll(":scope > *, #nav-bar-customization-target > *")) {
       observer.observe(item);
     }
-    new MutationObserver(soon).observe(navBar, { childList: true, subtree: true });
+    const childObs = new MutationObserver((records) => {
+      for (const rec of records) {
+        for (const node of rec.addedNodes) {
+          if (node.nodeType === 1) {
+            observer.observe(node);
+          }
+        }
+      }
+      soon();
+    });
+    childObs.observe(navBar, { childList: true });
+    const navTarget = document.getElementById("nav-bar-customization-target");
+    if (navTarget) {
+      childObs.observe(navTarget, { childList: true });
+    }
     watchPrefs(CENTER_BAR_PREF, soon);
-    window.addEventListener("unload", () => observer.disconnect());
+    window.addEventListener("unload", () => {
+      observer.disconnect();
+      childObs.disconnect();
+    }, { once: true });
     soon();
   }
 

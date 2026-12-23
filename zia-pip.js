@@ -110,7 +110,12 @@
   const fitWatch = new ResizeObserver(fitHost);
   fitWatch.observe(topBar);
   fitWatch.observe(end);
-  new MutationObserver(fitHost).observe(end, { childList: true, subtree: true, attributes: true });
+  const endWatch = new MutationObserver(fitHost);
+  endWatch.observe(end, { childList: true, subtree: true, attributes: true });
+  window.addEventListener("unload", () => {
+    fitWatch.disconnect();
+    endWatch.disconnect();
+  });
 
   const sliver = make("div", "zia-pip-sliver", document.body);
 
@@ -201,11 +206,24 @@
   ccToggle?.addEventListener("change", showCaptionsState);
   showCaptionsState();
 
+  // Wayland doesn't let apps read/move global window positions, so disable tucking there.
+  const tuckSupported = (() => {
+    if (Services.appinfo.OS !== "Linux") {
+      return true;
+    }
+    try {
+      const env = Cc["@mozilla.org/process/environment;1"].getService(Ci.nsIEnvironment);
+      return !(env.get("WAYLAND_DISPLAY") || env.get("XDG_SESSION_TYPE")?.toLowerCase() === "wayland");
+    } catch (err) {
+      return true;
+    }
+  })();
+
   const applyPrefs = () => {
     root.toggleAttribute("zia-dia", pref("zia.pip.dia-style", true));
     placeSound(root.hasAttribute("zia-dia"));
     placeCaptions(root.hasAttribute("zia-dia"));
-    root.toggleAttribute("zia-tuck-on", pref("zia.pip.tuck", true));
+    root.toggleAttribute("zia-tuck-on", tuckSupported && pref("zia.pip.tuck", true));
     roundCorners(root.hasAttribute("zia-dia"));
   };
   applyPrefs();
@@ -343,10 +361,18 @@
       return null;
     }
   };
+  let cachedOpenSidesKey = "";
+  let cachedOpenSides = null;
   const openSides = () => {
+    const key = `${window.screenX}|${window.screenY}|${W()}|${H()}`;
+    if (cachedOpenSides && cachedOpenSidesKey === key) {
+      return cachedOpenSides;
+    }
     const own = screenManager ? ownScreen() : null;
     if (!own) {
-      return { left: true, right: true, top: true, bottom: true, corner: () => true };
+      cachedOpenSidesKey = key;
+      cachedOpenSides = { left: true, right: true, top: true, bottom: true, corner: () => true };
+      return cachedOpenSides;
     }
     const { L, T, R, B } = own;
     const other = (x, y) => {
@@ -355,13 +381,15 @@
     };
     const xs = [0.15, 0.5, 0.85].map((f) => L + (R - L) * f);
     const ys = [0.15, 0.5, 0.85].map((f) => T + (B - T) * f);
-    return {
+    cachedOpenSidesKey = key;
+    cachedOpenSides = {
       left: !ys.some((y) => other(L - 2, y)),
       right: !ys.some((y) => other(R + 1, y)),
       top: !xs.some((x) => other(x, T - 2)),
       bottom: !xs.some((x) => other(x, B + 1)),
       corner: (v, h) => !other(h === "left" ? L - 2 : R + 1, v === "top" ? T - 2 : B + 1),
     };
+    return cachedOpenSides;
   };
   const spotOpen = (name, open = openSides()) => {
     if (!SPOTS.includes(name)) {
@@ -434,7 +462,7 @@
   const pastSide = () => {
     const open = openSides();
     const off = offSides();
-    return Math.max(0, ...["left", "right", "top", "bottom"].filter((side) => open[side]).map((side) => off[side])) / TUCK_OFF;
+    return Math.max(0, ...["left", "right", "bottom"].filter((side) => open[side]).map((side) => off[side])) / TUCK_OFF;
   };
 
   // A side that's near one end: pulled into that corner if it's open
@@ -723,7 +751,7 @@
   // Right-click anywhere else on the player tucks it into the default spot, or brings it
   // back out (the tuck button's own right-click picks a spot)
   document.addEventListener("contextmenu", (event) => {
-    if (!pref("zia.pip.tuck", true) || event.target === tuckButton || picker.contains(event.target)) {
+    if (!tuckSupported || !pref("zia.pip.tuck", true) || event.target === tuckButton || picker.contains(event.target)) {
       return;
     }
     event.preventDefault();
@@ -905,7 +933,9 @@
   window.addEventListener("mouseout", (event) => {
     if (!event.relatedTarget) {
       if (root.hasAttribute("zia-peeking")) {
-        peekSoon(false);
+        if (!busy()) {
+          peekSoon(false);
+        }
       } else {
         clearTimeout(peekTimer);
       }
@@ -1059,63 +1089,96 @@
     };
   }
 
-  setInterval(() => {
-    const enabled = pref("zia.pip.tuck", true);
-    if (!enabled || document.fullscreenElement) {
-      if (state !== "free") {
-        release();
-      }
-      return;
-    }
-    // Zia is moving the window itself: gliding it, or following a drag of
-    // the tucked strip. The window's position can lag a moment behind, so
-    // none of that counts as the window being dragged.
-    if (animating || dragFrom || snapping) {
-      return;
-    }
-    const x = window.screenX;
-    const y = window.screenY;
-    const now = Date.now();
-    if (state === "tucked" && (now < settleUntil || (Math.abs(x - lastX) <= 1 && Math.abs(y - lastY) <= 1))) {
-      lastX = x;
-      lastY = y;
-      return;
-    }
-    // Any other move is the window being dragged.
-    if (x !== lastX || y !== lastY) {
-      if (now - movedAt > 300) {
-        trail = [];
-      }
-      lastX = x;
-      lastY = y;
-      movedAt = now;
-      trail.push([now, x, y]);
-      if (trail.length > 20) {
-        trail.shift();
-      }
-      if (state !== "free") {
-        release();
-      }
-      const past = pastSide();
-      root.toggleAttribute("zia-leaving", past > 0);
-      veil(past);
-      updateButton();
-      return;
-    }
-    // Just let go after a drag (never where Firefox first puts it): tuck if
-    // it was thrown at a side or corner.
-    const sinceMove = now - movedAt;
-    if (state === "free" && trail.length && sinceMove > 200) {
-      const name = thrownTo();
-      trail = [];
-      if (name) {
-        veil(1);
-        tuck(name);
+  if (tuckSupported) {
+    let pollTimer = 0;
+    let unloaded = false;
+    const schedulePoll = (delay) => {
+      clearTimeout(pollTimer);
+      if (!unloaded && !document.hidden && pref("zia.pip.tuck", true) && !document.fullscreenElement) {
+        pollTimer = setTimeout(poll, delay);
       } else {
-        veil(0);
+        pollTimer = 0;
       }
-      // Tucked, the strip's own frosting takes over; otherwise it clears
-      setTimeout(() => root.removeAttribute("zia-leaving"), 120);
-    }
-  }, 40);
+    };
+    const poll = () => {
+      pollTimer = 0;
+      const enabled = pref("zia.pip.tuck", true);
+      if (!enabled || document.fullscreenElement) {
+        if (state !== "free") {
+          release();
+        }
+        return;
+      }
+      // Zia is moving the window itself: gliding it, or following a drag of
+      // the tucked strip. The window's position can lag a moment behind, so
+      // none of that counts as the window being dragged.
+      if (animating || dragFrom || snapping) {
+        schedulePoll(40);
+        return;
+      }
+      const x = window.screenX;
+      const y = window.screenY;
+      const now = Date.now();
+      if (state === "tucked" && (now < settleUntil || (Math.abs(x - lastX) <= 1 && Math.abs(y - lastY) <= 1))) {
+        lastX = x;
+        lastY = y;
+        schedulePoll(250);
+        return;
+      }
+      // Any other move is the window being dragged.
+      if (x !== lastX || y !== lastY) {
+        if (now - movedAt > 300) {
+          trail = [];
+        }
+        lastX = x;
+        lastY = y;
+        movedAt = now;
+        trail.push([now, x, y]);
+        if (trail.length > 20) {
+          trail.shift();
+        }
+        if (state !== "free") {
+          release();
+        }
+        const past = pastSide();
+        root.toggleAttribute("zia-leaving", past > 0);
+        veil(past);
+        updateButton();
+        schedulePoll(40);
+        return;
+      }
+      // Just let go after a drag (never where Firefox first puts it): tuck if
+      // it was thrown at a side or corner.
+      const sinceMove = now - movedAt;
+      if (state === "free" && trail.length && sinceMove > 200) {
+        const name = thrownTo();
+        trail = [];
+        if (name) {
+          veil(1);
+          tuck(name);
+        } else {
+          veil(0);
+        }
+        // Tucked, the strip's own frosting takes over; otherwise it clears
+        setTimeout(() => root.removeAttribute("zia-leaving"), 120);
+      }
+      schedulePoll(state === "tucked" ? 250 : trail.length ? 40 : 120);
+    };
+    const wakePoll = () => {
+      if (!unloaded && !pollTimer) {
+        schedulePoll(40);
+      }
+    };
+    document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(pollTimer) : wakePoll()));
+    document.addEventListener("fullscreenchange", () => (document.fullscreenElement ? clearTimeout(pollTimer) : wakePoll()));
+    Services.prefs.addObserver("zia.pip.tuck", wakePoll);
+    window.addEventListener("unload", () => {
+      unloaded = true;
+      clearTimeout(pollTimer);
+      clearTimeout(peekTimer);
+      clearTimeout(idleTimer);
+      Services.prefs.removeObserver("zia.pip.tuck", wakePoll);
+    });
+    schedulePoll(40);
+  }
 })();

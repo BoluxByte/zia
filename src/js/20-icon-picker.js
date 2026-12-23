@@ -218,7 +218,7 @@
     }
     iconIndex = (holder.ZiaTablerIcons || []).map((row) => {
       const [name, styles, words] = row.split("|");
-      return { name, outline: styles.includes("o"), filled: styles.includes("f"), words: words || "" };
+      return { name, parts: name.split("-"), outline: styles.includes("o"), filled: styles.includes("f"), words: words || "" };
     });
     return iconIndex;
   }
@@ -239,7 +239,7 @@
     }
     const scored = [];
     for (const icon of icons) {
-      const parts = icon.name.split("-");
+      const parts = icon.parts;
       let score = 0;
       for (const term of terms) {
         if (parts.includes(term)) {
@@ -293,9 +293,11 @@
   }
 
   function moveOffOldIcons() {
+    let found = false;
     for (const folder of document.querySelectorAll("zen-folder")) {
       const icon = tablerFor(folder.iconURL);
       if (icon) {
+        found = true;
         try {
           window.gZenFolders?.setFolderUserIcon(folder, icon);
           folder.dispatchEvent(new CustomEvent("TabGroupUpdate", { bubbles: true }));
@@ -308,6 +310,7 @@
       for (const space of window.gZenWorkspaces?.getWorkspaces?.() || []) {
         const icon = tablerFor(space.icon);
         if (icon) {
+          found = true;
           space.icon = icon;
           window.gZenWorkspaces.saveWorkspace(space);
         }
@@ -315,22 +318,39 @@
     } catch (err) {
       noteError("icon picker: move space icons", err);
     }
+    return found;
   }
 
   function watchOldIcons() {
     let queued = false;
+    let restored = false;
     const queue = () => {
       if (!queued) {
         queued = true;
         setTimeout(() => {
           queued = false;
-          setupIconPack().finally(moveOffOldIcons);
+          setupIconPack().finally(() => {
+            const found = moveOffOldIcons();
+            if (restored && !found) {
+              gBrowser.tabContainer.removeEventListener("TabGroupCreate", queue);
+              window.removeEventListener("ZenWorkspacesUIUpdate", queue);
+            }
+          });
         }, 500);
       }
     };
     gBrowser.tabContainer.addEventListener("TabGroupCreate", queue);
     window.addEventListener("ZenWorkspacesUIUpdate", queue);
-    window.SessionStore?.promiseAllWindowsRestored?.then(queue, queue);
+    window.SessionStore?.promiseAllWindowsRestored?.then(
+      () => {
+        restored = true;
+        queue();
+      },
+      () => {
+        restored = true;
+        queue();
+      }
+    );
     queue();
     // Icons asked for before the pack was ready are drawn again once it is,
     // including after the session's folders and spaces have come back.
@@ -449,6 +469,18 @@
     );
     moreWatcher.observe(more);
 
+    grid.addEventListener("command", (event) => {
+      const item = event.target?.closest?.(".zia-icon-item");
+      if (!item?.dataset.url) {
+        return;
+      }
+      // Zen's picker takes every click on an icon with its class as one
+      // of its own, and would pass on a broken address (it reads an
+      // "icon" attribute these don't have) after Zia's
+      event.stopPropagation();
+      choose(item.dataset.url);
+    });
+
     function addMore() {
       if (shown >= results.length) {
         return;
@@ -460,14 +492,8 @@
         const item = document.createXULElement("toolbarbutton");
         item.className = "toolbarbutton-1 zen-emojis-picker-svg zia-icon-item";
         item.setAttribute("tooltiptext", icon.name.replace(/-/g, " "));
+        item.dataset.url = url;
         item.style.listStyleImage = `url(${url})`;
-        // Zen's picker takes every click on an icon with its class as one
-        // of its own, and would pass on a broken address (it reads an
-        // "icon" attribute these don't have) after Zia's
-        item.addEventListener("command", (event) => {
-          event.stopPropagation();
-          choose(url);
-        });
         fragment.appendChild(item);
       }
       shown = Math.min(results.length, shown + BATCH);
@@ -554,12 +580,32 @@
       }
     }
 
-    box.addEventListener("input", render);
+    let renderTimer = 0;
+    const renderSoon = () => {
+      clearTimeout(renderTimer);
+      renderTimer = setTimeout(() => {
+        renderTimer = 0;
+        render();
+      }, 60);
+    };
+    box.addEventListener("input", renderSoon);
 
     search?.addEventListener("input", () => {
       if (showing) {
         box.value = search.value;
-        render();
+        renderSoon();
+      }
+    });
+
+    panel.addEventListener("popuphidden", () => {
+      clearTimeout(renderTimer);
+      renderTimer = 0;
+      const items = grid.querySelectorAll(".zia-icon-item");
+      for (let i = BATCH; i < items.length; i++) {
+        items[i].remove();
+      }
+      if (shown > BATCH) {
+        shown = BATCH;
       }
     });
 

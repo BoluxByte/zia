@@ -33,21 +33,18 @@
         drop(tab);
         return;
       }
+      const icon = [...stack.querySelectorAll(":scope > :is(.tab-icon-image, .tab-throbber, .tab-icon-pending)")]
+        .map((el) => el.getBoundingClientRect())
+        .find((box) => box.width > 0 && box.height > 0);
+      const stackBox = icon ? stack.getBoundingClientRect() : null;
       const canvas = document.createElementNS(XHTML_NS, "canvas");
       canvas.className = "zia-orb";
       // (the tab's own name says what's loading)
       canvas.setAttribute("aria-hidden", "true");
-      stack.append(canvas);
-      // centred on the tab's own icon (its spinner, while loading), which sits in a
-      // wider box with uneven margins: centred in the box, or at its start, the orb
-      // sat a few pixels right, then left, of the icons in the other tabs
-      const icon = [...stack.querySelectorAll(":scope > :is(.tab-icon-image, .tab-throbber, .tab-icon-pending)")]
-        .map((el) => el.getBoundingClientRect())
-        .find((box) => box.width > 0 && box.height > 0);
-      if (icon) {
-        const own = canvas.getBoundingClientRect();
-        canvas.style.translate = `${icon.left + icon.width / 2 - (own.left + own.width / 2)}px ${icon.top + icon.height / 2 - (own.top + own.height / 2)}px`;
+      if (icon && stackBox) {
+        canvas.style.translate = `${icon.left + icon.width / 2 - (stackBox.left + stackBox.width / 2)}px ${icon.top + icon.height / 2 - (stackBox.top + stackBox.height / 2)}px`;
       }
+      stack.append(canvas);
       entry.orb = ziaOrb(canvas, { state: stateFor(tab), size: 16, dark: dark() });
       tab.setAttribute("zia-orb", "true");
     };
@@ -81,11 +78,18 @@
     });
     gBrowser.tabContainer.addEventListener("TabClose", (event) => drop(event.target));
     watchPrefs(ULTRA_PREF, syncAll);
-    new MutationObserver(() => {
+    const themeObserver = new MutationObserver(() => {
       for (const entry of orbs.values()) {
         entry.orb?.setDark(dark());
       }
-    }).observe(root, { attributes: true, attributeFilter: ["zia-light"] });
+    });
+    themeObserver.observe(root, { attributes: true, attributeFilter: ["zia-light"] });
+    window.addEventListener("unload", () => {
+      themeObserver.disconnect();
+      for (const tab of [...orbs.keys()]) {
+        drop(tab);
+      }
+    }, { once: true });
     syncAll();
   }
 
@@ -93,6 +97,7 @@
   // first and as bright as a glow wants them; null for a grey picture (the glow
   // keeps its own colours)
   const ultraArtPalettes = new Map();
+  const ULTRA_PALETTE_MAX = 50;
 
   async function readArtPalette(url) {
     const data = await readPixels(url, 32);
@@ -182,11 +187,25 @@
         return;
       }
       card.__ziaGlowArt = url;
-      if (!ultraArtPalettes.has(url)) {
-        ultraArtPalettes.set(url, url ? await readArtPalette(url) : null);
+      const cacheable = url && (!url.startsWith("data:") || url.length <= 8192);
+      if (cacheable && ultraArtPalettes.has(url)) {
+        const hit = ultraArtPalettes.get(url);
+        ultraArtPalettes.delete(url);
+        ultraArtPalettes.set(url, hit);
+        if (card.__ziaGlowArt === url && glows.get(card) === glow) {
+          glow.setColors(hit);
+        }
+        return;
+      }
+      const palette = url ? await readArtPalette(url) : null;
+      if (cacheable) {
+        ultraArtPalettes.set(url, palette);
+        while (ultraArtPalettes.size > ULTRA_PALETTE_MAX) {
+          ultraArtPalettes.delete(ultraArtPalettes.keys().next().value);
+        }
       }
       if (card.__ziaGlowArt === url && glows.get(card) === glow) {
-        glow.setColors(ultraArtPalettes.get(url));
+        glow.setColors(palette);
       }
     };
 
@@ -195,16 +214,20 @@
       const seen = new Set();
       for (const card of on ? cards() : []) {
         seen.add(card);
+        const active = card.classList.contains("playing") && card.matches(":hover");
         let glow = glows.get(card);
         if (!glow) {
-          // (the card's squircle, as Zia sets it: it's what the glow is cut to)
+          // Lazy-init only on first active hover while playing
+          if (!active) {
+            continue;
+          }
           const cornerShape = getComputedStyle(card).getPropertyValue("--zia-squircle").trim();
           glow = ziaGlow(card, { dark: dark(), cornerShape });
           glows.set(card, glow);
           card.__ziaGlowArt = undefined;
         }
         tint(card, glow).catch((err) => noteError("ultra: glow colours", err));
-        glow.setPlaying(card.classList.contains("playing") && card.matches(":hover"));
+        glow.setPlaying(active);
       }
       for (const [card, glow] of glows) {
         if (!seen.has(card)) {
@@ -294,27 +317,65 @@
 
   function watchUltraEssentialDrift() {
     const drifting = new Map();
+    const visibleBackgrounds = new Set();
     let ticker = 0;
-    const tick = () => {
-      if (!drifting.size) {
+    const stopTicker = () => {
+      if (ticker) {
         clearInterval(ticker);
         ticker = 0;
+      }
+    };
+    const isFullscreen = () => !!(document.fullscreenElement || window.fullScreen || root.hasAttribute("inDOMFullscreen"));
+    const syncTicker = () => {
+      if (!drifting.size || document.hidden || !document.hasFocus() || isFullscreen() || !visibleBackgrounds.size) {
+        stopTicker();
         return;
       }
-      if (document.hidden) {
+      if (!ticker) {
+        ticker = setInterval(tick, 1000 / DRIFT_FPS);
+      }
+    };
+    const io = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              visibleBackgrounds.add(entry.target);
+            } else {
+              visibleBackgrounds.delete(entry.target);
+            }
+          }
+          syncTicker();
+        })
+      : null;
+    const tick = () => {
+      if (!drifting.size || document.hidden || !document.hasFocus() || isFullscreen() || !visibleBackgrounds.size) {
+        stopTicker();
         return;
       }
       const now = document.timeline.currentTime;
-      for (const animations of drifting.values()) {
+      for (const [background, animations] of drifting) {
+        if (!background.isConnected) {
+          halt(background);
+          continue;
+        }
+        if (!visibleBackgrounds.has(background)) {
+          continue;
+        }
         for (const animation of animations) {
           animation.currentTime = now;
         }
+      }
+      if (!drifting.size) {
+        stopTicker();
       }
     };
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     const wanted = () => ultraOn() && Services.prefs.getBoolPref("zen.theme.essentials-favicon-bg", false) && !still.matches;
     const stop = () => {
-      for (const animations of drifting.values()) {
+      stopTicker();
+      for (const [background, animations] of drifting) {
+        io?.unobserve(background);
+        visibleBackgrounds.delete(background);
         for (const animation of animations) {
           animation.cancel();
         }
@@ -323,10 +384,16 @@
     };
     const backgroundOf = (tab) => tab.querySelector(":scope > .tab-stack > .tab-background");
     const halt = (background) => {
+      if (!background) {
+        return;
+      }
+      io?.unobserve(background);
+      visibleBackgrounds.delete(background);
       for (const animation of drifting.get(background) || []) {
         animation.cancel();
       }
       drifting.delete(background);
+      syncTicker();
     };
     const start = (tab) => {
       const background = backgroundOf(tab);
@@ -345,7 +412,11 @@
           return animation;
         })
       );
-      ticker ||= setInterval(tick, 1000 / DRIFT_FPS);
+      if (io) {
+        io.observe(background);
+      }
+      visibleBackgrounds.add(background);
+      syncTicker();
     };
     const sync = () => {
       stop();
@@ -360,7 +431,7 @@
     // taken out of the essentials while open, the drift stops: the same layer is then
     // the fine edge round its tile, or round the tab it's become, which drifted, swelled
     // and turned out of it, as two lines going round, #548)
-    new MutationObserver((records) => {
+    const mo = new MutationObserver((records) => {
       if (!wanted()) {
         return;
       }
@@ -372,15 +443,31 @@
           halt(background);
         }
       }
-      for (const [background, animations] of drifting) {
+      for (const [background] of [...drifting]) {
         if (!background.isConnected) {
-          animations.forEach((animation) => animation.cancel());
-          drifting.delete(background);
+          halt(background);
         }
       }
-    }).observe(gNavToolbox, { subtree: true, attributes: true, attributeFilter: ["visuallyselected", "zen-essential"] });
+    });
+    mo.observe(gNavToolbox, { subtree: true, attributes: true, attributeFilter: ["visuallyselected", "zen-essential"] });
+    document.addEventListener("visibilitychange", syncTicker);
+    window.addEventListener("focus", syncTicker);
+    window.addEventListener("blur", stopTicker);
+    document.addEventListener("fullscreenchange", syncTicker);
+    window.addEventListener("fullscreen", syncTicker);
     watchPrefs([ULTRA_PREF, "zen.theme.essentials-favicon-bg"], sync);
     still.addEventListener("change", sync);
+    window.addEventListener("unload", () => {
+      stop();
+      io?.disconnect();
+      mo.disconnect();
+      document.removeEventListener("visibilitychange", syncTicker);
+      window.removeEventListener("focus", syncTicker);
+      window.removeEventListener("blur", stopTicker);
+      document.removeEventListener("fullscreenchange", syncTicker);
+      window.removeEventListener("fullscreen", syncTicker);
+      still.removeEventListener("change", sync);
+    }, { once: true });
     sync();
   }
 

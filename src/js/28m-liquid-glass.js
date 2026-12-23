@@ -25,19 +25,35 @@
       const parts = getComputedStyle(root).getPropertyValue(name).match(/[\d.]+/g)?.map(Number) || [255, 255, 255, 0];
       return parts.length > 3 ? parts : [...parts, 1];
     };
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     const shine = (owner, to, ms, done) => {
       const run = shines.get(owner) || { level: 0, frame: 0 };
       cancelAnimationFrame(run.frame);
       shines.set(owner, run);
       const light = rgba("--zia-glass-press-light");
       const wash = rgba("--zia-glass-press-wash");
+      const paint = ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a * run.level})`;
+      if (reducedMotion.matches || !owner.isConnected) {
+        run.level = to;
+        run.frame = 0;
+        if (owner.isConnected) {
+          owner.style.setProperty("--zia-press-light", paint(light));
+          owner.style.setProperty("--zia-press-wash", paint(wash));
+        }
+        done?.();
+        return;
+      }
       const from = run.level;
       const start = performance.now();
       const step = (now) => {
+        if (!owner.isConnected) {
+          run.frame = 0;
+          shines.delete(owner);
+          return;
+        }
         const t = Math.min(1, (now - start) / ms);
         // (ease out)
         run.level = from + (to - from) * (1 - (1 - t) ** 3);
-        const paint = ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a * run.level})`;
         owner.style.setProperty("--zia-press-light", paint(light));
         owner.style.setProperty("--zia-press-wash", paint(wash));
         if (t < 1) {
@@ -51,7 +67,7 @@
     };
     const placeLight = (event) => {
       const box = pressedBox?.getBoundingClientRect();
-      if (box) {
+      if (box && pressed) {
         pressed.style.setProperty("--zia-press-x", `${event.clientX - box.left}px`);
         pressed.style.setProperty("--zia-press-y", `${event.clientY - box.top}px`);
       }
@@ -62,33 +78,6 @@
     const follow = (event) => {
       if (pressed && (event.clientX || event.clientY)) {
         placeLight(event);
-      }
-    };
-    const press = (event) => {
-      // (only with Zia's glass on, an option)
-      if (event.button !== 0 || !Services.prefs.getBoolPref("zia.glass", false)) {
-        return;
-      }
-      for (const node of event.composedPath()) {
-        if (node.nodeType !== Node.ELEMENT_NODE) {
-          continue;
-        }
-        const match = PRESSABLE.find(([selector]) => node.matches(selector));
-        if (!match) {
-          continue;
-        }
-        const owner = match[1](node);
-        const lit = owner && match[2](owner, node);
-        if (!lit) {
-          return;
-        }
-        pressed = owner;
-        pressedBox = lit;
-        placeLight(event);
-        owner.setAttribute("zia-glass-press", "in");
-        pressedAt = performance.now();
-        shine(owner, 1, 60);
-        return;
       }
     };
     const letGo = () => {
@@ -116,10 +105,38 @@
         });
       }, lit);
     };
+    const press = (event) => {
+      if (event.button !== 0 || !Services.prefs.getBoolPref("zia.glass", false)) {
+        return;
+      }
+      for (const node of event.composedPath()) {
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+          continue;
+        }
+        const match = PRESSABLE.find(([selector]) => node.matches(selector));
+        if (!match) {
+          continue;
+        }
+        const owner = match[1](node);
+        const lit = owner && match[2](owner, node);
+        if (!lit) {
+          return;
+        }
+        if (pressed && pressed !== owner) {
+          letGo();
+        }
+        pressed = owner;
+        pressedBox = lit;
+        placeLight(event);
+        owner.setAttribute("zia-glass-press", "in");
+        pressedAt = performance.now();
+        shine(owner, 1, 60);
+        return;
+      }
+    };
     const PRESS_EVENTS = [
       ["pointerdown", press],
       ["pointermove", follow],
-      ["mousemove", follow],
       ["dragover", follow],
       ["pointerup", letGo],
       ["mouseup", letGo],
@@ -128,7 +145,29 @@
       // (the window losing focus mid-press; not a field inside it)
       ["blur", (event) => event.target === window && letGo()],
     ];
-    for (const [type, handler] of PRESS_EVENTS) {
-      window.addEventListener(type, handler, true);
-    }
+    let attached = false;
+    const detach = () => {
+      if (!attached) {
+        return;
+      }
+      attached = false;
+      letGo();
+      for (const [type, handler] of PRESS_EVENTS) {
+        window.removeEventListener(type, handler, true);
+      }
+    };
+    const sync = () => {
+      const on = Services.prefs.getBoolPref("zia.glass", false);
+      if (on && !attached) {
+        attached = true;
+        for (const [type, handler] of PRESS_EVENTS) {
+          window.addEventListener(type, handler, true);
+        }
+      } else if (!on && attached) {
+        detach();
+      }
+    };
+    watchPrefs("zia.glass", sync);
+    window.addEventListener("unload", detach, { once: true });
+    sync();
   }

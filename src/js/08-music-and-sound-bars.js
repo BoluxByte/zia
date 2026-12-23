@@ -1,4 +1,15 @@
+  const CACHE_MAX = 150;
+  function lruSet(map, key, value, max = CACHE_MAX) {
+    if (map.has(key)) {
+      map.delete(key);
+    }
+    map.set(key, value);
+    while (map.size > max) {
+      map.delete(map.keys().next().value);
+    }
+  }
   const mediaColorCache = new Map();
+  const inFlightPixels = new Map();
 
   function artUrlOf(card) {
     const artwork = card.querySelector(".zen-media-focus-button[zia-art]")?.getAttribute("zia-art");
@@ -28,13 +39,32 @@
     return [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(avg + (v - avg) * k))));
   }
 
-  // the image's pixels at size by size, or null
+  // the image's pixels at size by size, or null (scheme-checked, timed out, deduplicated)
   function readPixels(url, size) {
-    return new Promise((resolve) => {
-      if (!url) {
-        resolve(null);
-        return;
-      }
+    if (!url || !/^(?:https?:|data:image\/)/i.test(url)) {
+      return Promise.resolve(null);
+    }
+    // Skip unpartitioned chrome-process remote image fetches for private windows
+    if (/^https?:/i.test(url) && window.PrivateBrowsingUtils?.isWindowPrivate?.(window)) {
+      return Promise.resolve(null);
+    }
+    const key = `${size}|${url}`;
+    const existing = inFlightPixels.get(key);
+    if (existing) {
+      return existing;
+    }
+    const promise = new Promise((resolve) => {
+      let settled = false;
+      const done = (result) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        inFlightPixels.delete(key);
+        resolve(result);
+      };
+      const timer = setTimeout(() => done(null), 8000);
       const img = new Image();
       img.onload = () => {
         try {
@@ -43,14 +73,16 @@
           canvas.height = size;
           const ctx = canvas.getContext("2d", { willReadFrequently: true });
           ctx.drawImage(img, 0, 0, size, size);
-          resolve(ctx.getImageData(0, 0, size, size).data);
+          done(ctx.getImageData(0, 0, size, size).data);
         } catch (err) {
-          resolve(null);
+          done(null);
         }
       };
-      img.onerror = () => resolve(null);
+      img.onerror = () => done(null);
       img.src = url;
     });
+    inFlightPixels.set(key, promise);
+    return promise;
   }
 
   async function readArtColors(url) {
@@ -83,10 +115,18 @@
   }
 
   async function cachedArtColors(url) {
-    if (!mediaColorCache.has(url)) {
-      mediaColorCache.set(url, await readArtColors(url));
+    if (mediaColorCache.has(url)) {
+      const hit = mediaColorCache.get(url);
+      mediaColorCache.delete(url);
+      mediaColorCache.set(url, hit);
+      return hit;
     }
-    return mediaColorCache.get(url);
+    const colors = await readArtColors(url);
+    // Don't permanently cache transient failures (null)
+    if (colors) {
+      lruSet(mediaColorCache, url, colors);
+    }
+    return colors;
   }
 
   // up to three of the favicon's strongest hues, for the selected tab's glow;
@@ -148,7 +188,9 @@
     let palette = faviconPaletteCache.get(url);
     if (palette === undefined) {
       palette = await readFaviconPalette(url);
-      faviconPaletteCache.set(url, palette);
+      if (url) {
+        lruSet(faviconPaletteCache, url, palette);
+      }
     }
     return (tab.getAttribute("image") || "") === url ? palette : undefined;
   }
@@ -314,7 +356,7 @@
       resting
     );
     images = { waveData: wave, dotsData: dots, stillData: image("", resting) };
-    soundBarCache.set(key, images);
+    lruSet(soundBarCache, key, images, 80);
     return images;
   }
 
@@ -350,10 +392,7 @@
     }).observe(element, { attributes: true, attributeFilter: ["class", "muted"] });
   }
 
-  const soundBarCards = new Set();
-
   function paintSoundBars(card, colors) {
-    soundBarCards.add(card);
     card.__ziaColors = colors;
     applyCardSoundBars(card);
     watchCardSoundState(card);
@@ -378,7 +417,9 @@
     const palette = faviconPaletteCache.get(url);
     if (palette === undefined) {
       readFaviconPalette(url).then((result) => {
-        faviconPaletteCache.set(url, result);
+        if (url) {
+          lruSet(faviconPaletteCache, url, result);
+        }
         if (result) {
           paintTabSoundBars(tab);
         }
@@ -449,12 +490,17 @@
     tab.style.setProperty("--zia-sound-muted", fresh.dots);
   }
 
+  const tabMetaListeners = new WeakMap();
+
   function ensureTabSound(tab) {
     // (a new track's artwork recolours the bars, with the artwork setting)
     const controller = tab.linkedBrowser?.browsingContext?.mediaController;
-    if (controller && tab.__ziaMetaWatched !== controller) {
-      tab.__ziaMetaWatched = controller;
-      controller.addEventListener?.("metadatachange", () => paintTabSoundBars(tab));
+    if (controller && tabMetaListeners.get(tab)?.controller !== controller) {
+      const prev = tabMetaListeners.get(tab);
+      prev?.controller?.removeEventListener?.("metadatachange", prev.fn);
+      const fn = () => paintTabSoundBars(tab);
+      controller.addEventListener?.("metadatachange", fn);
+      tabMetaListeners.set(tab, { controller, fn });
     }
     if (tab.querySelector(".zia-tab-sound")) {
       return;
@@ -488,11 +534,7 @@
   // every playing tab and player redrawn
   function redrawSoundBars() {
     repaintSoundTabs();
-    for (const card of soundBarCards) {
-      if (!card.isConnected) {
-        soundBarCards.delete(card);
-        continue;
-      }
+    for (const card of document.querySelectorAll("#zen-media-controls-toolbar .zen-media-card")) {
       try {
         applyCardSoundBars(card);
       } catch (err) {
@@ -502,6 +544,13 @@
   }
 
   function watchTabSoundBars() {
+    gBrowser.tabContainer.addEventListener("TabClose", (event) => {
+      const prev = tabMetaListeners.get(event.target);
+      if (prev) {
+        prev.controller?.removeEventListener?.("metadatachange", prev.fn);
+        tabMetaListeners.delete(event.target);
+      }
+    });
     watchPrefs(SOUND_BARS_ALWAYS_PREF, redrawSoundBars);
     gBrowser.tabContainer.addEventListener("TabAttrModified", (event) => {
       const changed = event.detail?.changed || [];
@@ -609,7 +658,7 @@
     let tint = faviconTints.get(icon);
     if (!tint) {
       tint = tintFromColors(await cachedArtColors(icon));
-      faviconTints.set(icon, tint);
+      lruSet(faviconTints, icon, tint);
     }
     if (button.getAttribute("zia-favicon") === icon) {
       button.style.setProperty("--zia-favicon-tint", tint);
@@ -683,7 +732,7 @@
   }
 
   const isStandInArtwork = (src) =>
-    !src || /^(jar|chrome|resource|moz-src):/i.test(src) || /defaultFavicon|globe/i.test(src);
+    !src || !/^(?:https?:|data:image\/)/i.test(src) || /defaultFavicon|globe/i.test(src);
 
   function bestArtwork(artwork) {
     if (!Array.isArray(artwork)) {
@@ -764,6 +813,7 @@
   // Kick streams have no artwork: the channel's picture instead, asked of Kick
   // once per channel (actors/ZiaChild.sys.mjs)
   const kickAvatars = new Map();
+  const KICK_MEDIA_RESERVED = new Set(["categories", "browse", "following", "search", "dashboard", "settings", "category", "video", "videos", "clips"]);
 
   function kickSlug(browser) {
     try {
@@ -771,8 +821,8 @@
       if (!/^(www\.)?kick\.com$/.test(uri?.host || "")) {
         return "";
       }
-      const slug = uri.filePath.split("/")[1] || "";
-      return /^[\w-]+$/.test(slug) ? slug.toLowerCase() : "";
+      const slug = (uri.filePath.split("/")[1] || "").toLowerCase();
+      return /^[\w-]+$/.test(slug) && !KICK_MEDIA_RESERVED.has(slug) ? slug : "";
     } catch (err) {
       return "";
     }
@@ -786,7 +836,7 @@
     if (kickAvatars.has(slug)) {
       return kickAvatars.get(slug) || "";
     }
-    kickAvatars.set(slug, null);
+    lruSet(kickAvatars, slug, null);
     const actor = ziaActor(card.browser);
     if (!actor) {
       kickAvatars.delete(slug);
@@ -796,7 +846,7 @@
       actor
         .sendQuery("Zia:KickAvatar", { slug })
         .then((pic) => {
-          kickAvatars.set(slug, pic || "");
+          lruSet(kickAvatars, slug, pic || "");
           if (pic && kickSlug(card.browser) === slug) {
             card.updateIcon();
           }
@@ -851,11 +901,11 @@
     if (!actor) {
       return "";
     }
-    youTubeAvatars.set(video, { asking: true, tries });
+    lruSet(youTubeAvatars, video, { asking: true, tries });
     actor
       .sendQuery("Zia:YouTubeAvatar", {})
       .then((pic) => {
-        youTubeAvatars.set(video, { pic: pic || "", tries });
+        lruSet(youTubeAvatars, video, { pic: pic || "", tries });
         if (youTubeVideo(card.browser) !== video) {
           return;
         }
@@ -869,7 +919,7 @@
           }, 1500);
         }
       })
-      .catch(() => youTubeAvatars.set(video, { tries }));
+      .catch(() => lruSet(youTubeAvatars, video, { tries }));
     return "";
   }
 
@@ -892,13 +942,7 @@
     // a Kick channel's page is live; its player reports a few seconds at a time,
     // which looped the progress line every three seconds
     if (/^(www\.)?kick\.com$/.test(host)) {
-      let path = "";
-      try {
-        path = browser.currentURI.filePath;
-      } catch (err) {
-        path = "";
-      }
-      element.toggleAttribute("zia-live", /^\/[\w-]+\/?$/.test(path));
+      element.toggleAttribute("zia-live", !!kickSlug(browser));
       return;
     }
     if (!/(^|\.)youtube\.com$/.test(host)) {

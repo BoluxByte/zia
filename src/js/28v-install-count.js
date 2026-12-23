@@ -3,11 +3,15 @@
   // Nothing is sent, no ID and no settings; all that's kept is the day it last counted, here.
   // A daily Action (install-count.yml) writes the total down, so a day's rise is about how many
   // installs were in use that day.
-  const INSTALL_COUNT_URL = "https://github.com/z1n-k/zia/releases/download/install-count/ping.txt";
+  const INSTALL_COUNT_URL = "https://github.com/BoluxByte/zia/releases/download/install-count/ping.txt";
   const INSTALL_COUNT_DAY = "zia.install-count.day";
 
   function countInstallToday() {
-    if (!Services.prefs.getBoolPref("zia.install-count", true) || window.PrivateBrowsingUtils?.isWindowPrivate(window)) {
+    if (
+      !Services.prefs.getBoolPref("zia.install-count", false) ||
+      !Services.prefs.getBoolPref("datareporting.healthreport.uploadEnabled", true) ||
+      window.PrivateBrowsingUtils?.isWindowPrivate(window)
+    ) {
       return;
     }
     const today = new Date().toISOString().slice(0, 10);
@@ -29,6 +33,23 @@
 
   // a minute after the window opens, and every few hours for a window left open for days
   function watchInstallCount() {
-    setTimeout(countInstallToday, 60 * 1000);
-    setInterval(countInstallToday, 4 * 60 * 60 * 1000);
+    let initialTimer = 0;
+    let repeatTimer = 0;
+    const stop = () => {
+      clearTimeout(initialTimer);
+      clearInterval(repeatTimer);
+      initialTimer = 0;
+      repeatTimer = 0;
+    };
+    const sync = () => {
+      stop();
+      if (!Services.prefs.getBoolPref("zia.install-count", false)) {
+        return;
+      }
+      initialTimer = setTimeout(countInstallToday, 60 * 1000);
+      repeatTimer = setInterval(countInstallToday, 4 * 60 * 60 * 1000);
+    };
+    watchPrefs("zia.install-count", sync);
+    window.addEventListener("unload", stop, { once: true });
+    sync();
   }

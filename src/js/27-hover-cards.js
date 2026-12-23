@@ -100,6 +100,52 @@
   const pictureFiles = new Set();
   const pictureMemo = new Map();
   const pictureSaved = new Map();
+  let pictureSaving = false;
+  let pictureTrimming = false;
+  const pictureKey = (url) => String(url).split("#")[0];
+
+  function releasePictureMemo(name) {
+    const entry = pictureMemo.get(name);
+    if (!entry) {
+      return;
+    }
+    pictureMemo.delete(name);
+    entry.then?.((bitmap) => bitmap?.close?.(), () => {});
+  }
+
+  function recordPictureSaved(url) {
+    const key = pictureKey(url);
+    if (pictureSaved.has(key)) {
+      pictureSaved.delete(key);
+    }
+    pictureSaved.set(key, Date.now());
+    while (pictureSaved.size > PICTURES_KEPT) {
+      pictureSaved.delete(pictureSaved.keys().next().value);
+    }
+  }
+
+  async function trimPictureFiles() {
+    if (pictureTrimming) {
+      return;
+    }
+    pictureTrimming = true;
+    try {
+      const files = (await IOUtils.getChildren(PICTURE_DIR, { ignoreAbsent: true })).filter((file) => file.endsWith(".webp"));
+      if (files.length <= PICTURES_KEPT) {
+        return;
+      }
+      const dated = await Promise.all(files.map(async (file) => [file, (await IOUtils.stat(file)).lastModified]));
+      dated.sort((x, y) => x[1] - y[1]);
+      for (const [file] of dated.slice(0, files.length - PICTURES_KEPT)) {
+        const name = PathUtils.filename(file);
+        pictureFiles.delete(name);
+        releasePictureMemo(name);
+        await IOUtils.remove(file, { ignoreAbsent: true });
+      }
+    } finally {
+      pictureTrimming = false;
+    }
+  }
 
   // (a 64-bit hash of the address, without its #part, as the file's name)
   function pictureName(url) {
@@ -137,14 +183,8 @@
     for (const file of files) {
       pictureFiles.add(PathUtils.filename(file));
     }
-    if (files.length <= PICTURES_KEPT) {
-      return;
-    }
-    const dated = await Promise.all(files.map(async (file) => [file, (await IOUtils.stat(file)).lastModified]));
-    dated.sort((x, y) => x[1] - y[1]);
-    for (const [file] of dated.slice(0, files.length - PICTURES_KEPT)) {
-      pictureFiles.delete(PathUtils.filename(file));
-      await IOUtils.remove(file, { ignoreAbsent: true });
+    if (files.length > PICTURES_KEPT) {
+      await trimPictureFiles();
     }
   }
 
@@ -152,7 +192,7 @@
     if (!keepsPictureOf(url)) {
       return;
     }
-    pictureSaved.set(url, Date.now());
+    recordPictureSaved(url);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.82));
     if (!blob) {
       return;
@@ -161,7 +201,10 @@
     await IOUtils.makeDirectory(PICTURE_DIR, { ignoreExisting: true });
     await IOUtils.write(PathUtils.join(PICTURE_DIR, name), new Uint8Array(await blob.arrayBuffer()));
     pictureFiles.add(name);
-    pictureMemo.delete(name);
+    releasePictureMemo(name);
+    if (pictureFiles.size > PICTURES_KEPT + 20) {
+      trimPictureFiles().catch((err) => noteError("hover card: trim pictures", err));
+    }
   }
 
   // (the last few read, held as pictures)
@@ -170,16 +213,20 @@
     if (!pictureFiles.has(name)) {
       return Promise.resolve(null);
     }
-    if (!pictureMemo.has(name)) {
-      const read = IOUtils.read(PathUtils.join(PICTURE_DIR, name))
-        .then((bytes) => createImageBitmap(new Blob([bytes], { type: "image/webp" })))
-        .catch(() => null);
-      pictureMemo.set(name, read);
-      if (pictureMemo.size > 24) {
-        pictureMemo.delete(pictureMemo.keys().next().value);
-      }
+    if (pictureMemo.has(name)) {
+      const hit = pictureMemo.get(name);
+      pictureMemo.delete(name);
+      pictureMemo.set(name, hit);
+      return hit;
     }
-    return pictureMemo.get(name);
+    const read = IOUtils.read(PathUtils.join(PICTURE_DIR, name))
+      .then((bytes) => createImageBitmap(new Blob([bytes], { type: "image/webp" })))
+      .catch(() => null);
+    pictureMemo.set(name, read);
+    while (pictureMemo.size > 24) {
+      releasePictureMemo(pictureMemo.keys().next().value);
+    }
+    return read;
   }
 
   function sizeThumbCanvas(canvas) {
@@ -227,20 +274,30 @@
       return;
     }
     const url = tabAddress(tab);
+    const key = pictureKey(url);
     // (at most once a minute a page, as for a card: switching back and forth between two
     // tabs took, encoded and wrote both pictures again on every switch; #593)
-    if (!keepsPictureOf(url) || Date.now() - (pictureSaved.get(url) || 0) <= PICTURE_RESAVE_MS) {
+    if (!keepsPictureOf(url) || Date.now() - (pictureSaved.get(key) || 0) <= PICTURE_RESAVE_MS) {
       return;
     }
     requestIdleCallback(
       async () => {
-        if (!tab.isConnected || tab.selected || tab.hasAttribute("pending") || tabAddress(tab) !== url) {
+        if (pictureSaving || !tab.isConnected || tab.selected || tab.hasAttribute("pending") || tabAddress(tab) !== url) {
           return;
         }
-        const canvas = document.createElementNS(XHTML_NS, "canvas");
-        sizeThumbCanvas(canvas);
-        if (await capturePage(canvas, tab)) {
-          await savePicture(url, canvas);
+        if (Date.now() - (pictureSaved.get(key) || 0) <= PICTURE_RESAVE_MS) {
+          return;
+        }
+        pictureSaving = true;
+        recordPictureSaved(url);
+        try {
+          const canvas = document.createElementNS(XHTML_NS, "canvas");
+          sizeThumbCanvas(canvas);
+          if (await capturePage(canvas, tab)) {
+            await savePicture(url, canvas);
+          }
+        } finally {
+          pictureSaving = false;
         }
       },
       { timeout: 3000 }
@@ -276,7 +333,7 @@
     }
     // (what's shown is kept too, at most once a minute a page)
     const url = tabAddress(tab);
-    if (captured && Date.now() - (pictureSaved.get(url) || 0) > PICTURE_RESAVE_MS) {
+    if (captured && Date.now() - (pictureSaved.get(pictureKey(url)) || 0) > PICTURE_RESAVE_MS) {
       const copy = document.createElementNS(XHTML_NS, "canvas");
       copy.width = canvas.width;
       copy.height = canvas.height;

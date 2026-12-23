@@ -64,9 +64,14 @@
     let essentialDragging = false;
     for (const name of ["setDragImage", "updateDragImage"]) {
       const original = DataTransfer.prototype[name];
-      DataTransfer.prototype[name] = function (node, x, y) {
+      if (!original || original.ziaPatched) {
+        continue;
+      }
+      const patched = function (node, x, y) {
         return isTabGhost(node) ? original.call(this, blankImage(), 0, 0) : original.call(this, node, x, y);
       };
+      patched.ziaPatched = true;
+      DataTransfer.prototype[name] = patched;
     }
 
     const tabFromEvent = (event) => {
@@ -445,17 +450,43 @@
     const paintedFolders = new Set();
     // Folders' boxes stretched round the room made for what's dragged: a tab, or
     // (listRoom) an essential brought down into the list, whose folders didn't open
+    // Pre-index folder headers, member rows and inner gaps once per `rows` array
+    // so paintFolders avoids O(F*N) querySelector and getComputedStyle calls per frame.
+    const folderMetaCache = new WeakMap();
+    const getFolderMeta = (rows) => {
+      let meta = folderMetaCache.get(rows);
+      if (meta) {
+        return meta;
+      }
+      meta = new Map();
+      for (const row of rows) {
+        for (let f = rowFolder(row); f; f = f.parentElement?.closest?.(FOLDER_SELECTOR)) {
+          let entry = meta.get(f);
+          if (!entry) {
+            entry = {
+              header: headerOf(f),
+              childRows: [],
+              innerGap: parseFloat(getComputedStyle(f).getPropertyValue("--zia-folder-inner-gap")) || 0,
+              lastTop: null,
+              lastGrow: null,
+            };
+            meta.set(f, entry);
+          }
+          if (row.node !== f) {
+            entry.childRows.push(row);
+          }
+        }
+      }
+      folderMetaCache.set(rows, meta);
+      return meta;
+    };
+
     const paintFolders = (
       { rows, target, pitch, height, skip, outer, moving } =
         { rows: drag.rows, target: drag.target, pitch: drag.pitch, height: drag.height, skip: notARow, outer: drag.folder, moving: drag.moving }
     ) => {
-      const folders = new Set();
-      for (const row of rows) {
-        for (let f = rowFolder(row); f; f = f.parentElement?.closest?.(FOLDER_SELECTOR)) {
-          folders.add(f);
-        }
-      }
-      for (const f of folders) {
+      const folderMeta = getFolderMeta(rows);
+      for (const [f, info] of folderMeta) {
         if (outer && (f === outer || outer.contains(f))) {
           continue;
         }
@@ -472,19 +503,16 @@
           let origBottom = -Infinity;
           let shownBottom = -Infinity;
           let showsTab = false;
-          for (const row of rows) {
-            if (row.node === f || !f.contains(row.node)) {
-              continue;
-            }
+          for (const row of info.childRows) {
             const slot = slotAfterHeader(row);
             origBottom = Math.max(origBottom, row.top + row.height + slot);
-            if (row.node === headerOf(f)) {
+            if (row.node === info.header) {
               top = row.delta || 0;
             }
             if (!skip(row)) {
               const intoThisSlot = slot && into && target.folder === row.node.parentElement;
               shownBottom = Math.max(shownBottom, row.top + (row.delta || 0) + row.height + (intoThisSlot ? 0 : slot));
-              showsTab ||= row.node !== headerOf(f);
+              showsTab ||= row.node !== info.header;
             }
           }
           if (into && target.slotTop != null) {
@@ -494,14 +522,20 @@
           if (Number.isFinite(origBottom) && Number.isFinite(shownBottom)) {
             grow = shownBottom - origBottom;
           }
-          // closed, its open tab dragged out, it loses the padding below that tab too
-          // (chrome.css): the box closed up less that and snapped the rest on the drop
           if (isCollapsed(f) && !showsTab) {
-            grow -= parseFloat(getComputedStyle(f).getPropertyValue("--zia-folder-inner-gap")) || 0;
+            grow -= info.innerGap;
           }
         }
-        f.style.setProperty("--zia-drag-bg-top", `${Math.round(top)}px`);
-        f.style.setProperty("--zia-drag-bg-grow", `${Math.round(grow)}px`);
+        const rTop = Math.round(top);
+        const rGrow = Math.round(grow);
+        if (info.lastTop !== rTop) {
+          info.lastTop = rTop;
+          f.style.setProperty("--zia-drag-bg-top", `${rTop}px`);
+        }
+        if (info.lastGrow !== rGrow) {
+          info.lastGrow = rGrow;
+          f.style.setProperty("--zia-drag-bg-grow", `${rGrow}px`);
+        }
         if (!f.hasAttribute("zia-bg-shift")) {
           f.setAttribute("zia-bg-shift", "true");
         }
@@ -1378,6 +1412,10 @@
     // refresh: closing the selected tab then picked the copy, failed, and wouldn't close
     const dropCopy = (node) => {
       liveCopies.delete(node);
+      if (node.ziaPlacementGuard) {
+        node.ziaPlacementGuard.disconnect();
+        node.ziaPlacementGuard = null;
+      }
       Element.prototype.remove.call(node);
       try {
         gBrowser.tabContainer._invalidateCachedTabs?.();
@@ -2224,7 +2262,7 @@
     }, true);
 
     const onStart = (event) => {
-      if (inLibrary(event)) {
+      if (!featureOn("dia-tab-drag") || drag || inLibrary(event)) {
         return;
       }
       const tab = tabFromEvent(event);
@@ -2238,7 +2276,6 @@
       }
     };
     window.addEventListener("dragstart", onStart, true);
-    document.getElementById("tabbrowser-tabs")?.addEventListener("dragstart", onStart, true);
 
     const acceptSplitDrop = (event) => {
       event.preventDefault();
@@ -2379,7 +2416,6 @@
           drag.tileShifts = null;
           hideProxy();
         }
-        apply(dy);
       } catch (err) {
         console.error("[Zia] Tab drag failed:", err);
       }
@@ -3250,7 +3286,6 @@
     window.addEventListener("dragend", endEssentialDrag, true);
 
     window.addEventListener("dragover", onOver, true);
-    document.getElementById("tabbrowser-tabs")?.addEventListener("dragover", onOver, true);
     window.addEventListener("dragover", fixDrop);
     // Firefox moves the dragged tab too, after Zia, and stops it at the last tab: under the
     // list its move won, two of the tab showing. Zia's move is put back after Firefox's go.
@@ -3692,7 +3727,13 @@
       true
     );
 
+    let wipeRaf = 0;
+    const dragReducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
     const settle = () => {
+      if (!drag && !droppedFrom && !essentialDropped && !moved.size && !essentialDrag && !document.documentElement.hasAttribute("zia-dragging-tab")) {
+        return;
+      }
       const droppedTab = drag?.tab || essentialDropped || null;
       if (drag?.moving && !drag.essentials && !drag.away && droppedFrom === null && isRealDrop) {
         const from = drag.moving.getBoundingClientRect();
@@ -3734,7 +3775,7 @@
               continue;
             }
             const height = tab.getBoundingClientRect().height;
-            if (height > 0) {
+            if (height > 0 && !dragReducedMotion.matches) {
               tab.animate(
                 [
                   { height: "0px", minHeight: "0px", opacity: 0, overflow: "clip" },
@@ -3841,7 +3882,7 @@
           const to = node.getBoundingClientRect();
           const dy = landing.top - to.top;
           const dx = landing.bg?.isConnected ? landing.bgLeft - landing.bg.getBoundingClientRect().left : landing.left - to.left;
-          if (!node.isConnected || node.hasAttribute("zen-essential") || (Math.abs(dy) < 2 && Math.abs(dx) < 2) || !to.height) {
+          if (!node.isConnected || node.hasAttribute("zen-essential") || dragReducedMotion.matches || (Math.abs(dy) < 2 && Math.abs(dx) < 2) || !to.height) {
             // kept a moment, past Firefox's own drop animation (see chrome.css)
             setTimeout(() => node.removeAttribute("zia-landing"), gBrowser.isTab(node) ? 0 : 400);
             return;
@@ -3892,11 +3933,16 @@
           }
         });
         if (Date.now() < blockAnimUntil) {
-          requestAnimationFrame(wipe);
+          wipeRaf = requestAnimationFrame(wipe);
         } else {
+          wipeRaf = 0;
           unlock();
         }
       };
+      if (wipeRaf) {
+        cancelAnimationFrame(wipeRaf);
+        wipeRaf = 0;
+      }
       clearTimeout(lockTimer);
       wipe();
       // the drop's own placing, now its landing is set up
@@ -3914,10 +3960,30 @@
       releaseHeld?.();
       dragGen++;
       blockAnimUntil = 0;
+      if (wipeRaf) {
+        cancelAnimationFrame(wipeRaf);
+        wipeRaf = 0;
+      }
     }, true);
     window.addEventListener("dragend", () => {
       settle();
-      setTimeout(settle, 0);
+    });
+    window.addEventListener("blur", () => {
+      if (drag || essentialDrag || document.documentElement.hasAttribute("zia-dragging-tab")) {
+        endEssentialDrag();
+        settle();
+      }
+    });
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && (drag || essentialDrag || document.documentElement.hasAttribute("zia-dragging-tab"))) {
+        endEssentialDrag();
+        settle();
+      }
+    }, true);
+    gBrowser.tabContainer.addEventListener("TabClose", (event) => {
+      if (drag && event.target === drag.tab) {
+        settle();
+      }
     });
 
     // A drag that ends where this window can't see (another window, the desktop, its tab

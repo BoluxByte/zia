@@ -105,6 +105,11 @@ body {
   color: rgba(255, 255, 255, 0.92) !important;
 }
 
+:root[zia-light] #viewButton:hover,
+:root[zia-light] #viewButton[open] {
+  color: rgba(0, 0, 0, 0.88) !important;
+}
+
 /* Bookmarks and History: the tree's rows, as tab rows: the tabs' text,
    and a row each as tall as a tab and the gap after it (a tree's rows
    can't have gaps or round corners of their own) */
@@ -290,6 +295,15 @@ body {
   background-color: #fff !important;
 }
 
+:root[zia-light] .deck .button {
+  background-color: rgba(0, 0, 0, 0.84) !important;
+  color: rgb(255, 255, 255) !important;
+}
+
+:root[zia-light] .deck .button:hover {
+  background-color: rgba(0, 0, 0, 0.92) !important;
+}
+
 .text-link {
   color: rgb(90, 185, 245) !important;
 }
@@ -422,4 +436,15 @@ treechildren::-moz-tree-image(title, query, folder, open) {
 
 .item.client.closed .item-twisty-container {
   background-image: url("resource://zia-tabler/filled/chevron-right.svg") !important;
+}
+
+:root[zia-light] .sidebar-placesTreechildren::-moz-tree-separator {
+  border-top-color: rgba(0, 0, 0, 0.1) !important;
+}
+
+:root[zia-light] treechildren::-moz-tree-image,
+:root[zia-light] .item.client > .item-title-container > .item-icon-container,
+:root[zia-light] .item.tab > .item-title-container > .item-icon-container:not([style*="url"]),
+:root[zia-light] .item.client .item-twisty-container {
+  fill: rgb(0, 0, 0) !important;
 }

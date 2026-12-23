@@ -53,6 +53,7 @@
   const FOLDER_OVERSHOOT_PX = 2;
   const FOLDER_CLOSE_BOUNCE_PX = 1.5;
   const FOLDER_SELECTOR = "zen-folder, tab-group:not([split-view-group])";
+  const folderReducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
   // The spring moved by fractions of a pixel, and the box's 1px outline fades for a
   // frame between pixels, so its bottom edge flickered: the motion is held steps,
@@ -293,6 +294,13 @@
       }
       gBrowser.tabContainer.removeEventListener("TabSelect", onSelect);
       window.removeEventListener("TabGroupExpand", onOpen, true);
+      window.removeEventListener("TabGroupRemoved", onRemoved, true);
+      window.removeEventListener("unload", stop, true);
+    };
+    const onRemoved = (event) => {
+      if (event.target === container.parentElement || !container.isConnected) {
+        stop();
+      }
     };
     // (however it's opened: not every opening comes through here)
     const onOpen = (event) => {
@@ -344,6 +352,8 @@
     // here, and the tabs were left faded out in an open folder
     if (closing) {
       window.addEventListener("TabGroupExpand", onOpen, true);
+      window.addEventListener("TabGroupRemoved", onRemoved, true);
+      window.addEventListener("unload", stop, { once: true });
     }
     growing.finished.then(() => {
       if (!closing || !container.parentElement?.hasAttribute("collapsed")) {
@@ -365,7 +375,7 @@
         growing.cancel();
       });
       gBrowser.tabContainer.addEventListener("TabSelect", onSelect);
-    }, () => {});
+    }, stop);
     return margin;
   }
 
@@ -615,6 +625,9 @@
       return;
     }
     const patched = function (keyframes, options) {
+      if (folderReducedMotion.matches) {
+        return animate.call(this, keyframes, options);
+      }
       try {
         keyframes = fadeBackIn(this, keyframes);
         keyframes = settleTuckedPins(this, keyframes);
@@ -813,17 +826,25 @@
           !item.querySelector?.('.tabbrowser-tab:is([selected], [folder-active="true"])')
       );
     const swing = (folder, opening) => {
-      const items = passing(folder).map((item) => {
-        const style = item.style;
-        const saved = [style.height, style.minHeight];
-        style.height = "";
-        style.minHeight = "";
-        const height = item.getBoundingClientRect().height;
-        [style.height, style.minHeight] = saved;
-        return { item, height };
-      });
+      const gen = (folder.ziaSwingGen || 0) + 1;
+      folder.ziaSwingGen = gen;
+      const list = passing(folder);
+      const saved = list.map((item) => [item, item.style.height, item.style.minHeight]);
+      // Batch clears, reads, then restores to avoid O(K) forced layouts
+      for (const [item] of saved) {
+        item.style.height = "";
+        item.style.minHeight = "";
+      }
+      const items = saved.map(([item]) => ({ item, height: item.getBoundingClientRect().height }));
+      for (const [item, h, mh] of saved) {
+        item.style.height = h;
+        item.style.minHeight = mh;
+      }
       const moving = [];
       requestAnimationFrame(() => {
+        if (folder.ziaSwingGen !== gen) {
+          return;
+        }
         for (const { item, height } of items) {
           if (!height) {
             continue;
@@ -836,7 +857,7 @@
           }
           const open = { height: `${height}px`, minHeight: `${height}px`, opacity: 1 };
           const shut = { height: "0px", minHeight: "0px", opacity: 0 };
-          moving.push(item.animate(opening ? [shut, open] : [open, shut], { duration: IN_CLOSED_MS, easing: "ease-in-out", fill: opening ? "none" : "forwards" }));
+          moving.push(item.animate(opening ? [shut, open] : [open, shut], { duration: folderReducedMotion.matches ? 0 : IN_CLOSED_MS, easing: "ease-in-out", fill: opening ? "none" : "forwards" }));
         }
       });
       return moving;
@@ -1005,7 +1026,7 @@
   // folders were still squashed, so pushed too little and the separator went with
   // them. Once Zen is done they're pushed their whole height, the separator staying.
   function keepSeparatorWhenPinsTuck() {
-    const fix = (pins) => {
+    const fix = (pins, tries = 0) => {
       if (!pins?.isConnected || !pins.collapsed || pins.hasAttribute("has-active")) {
         return;
       }
@@ -1015,8 +1036,8 @@
       if (!start || !box || box.hasAttribute("hidden")) {
         return;
       }
-      if (start.getAnimations().some((a) => a.playState === "running")) {
-        requestAnimationFrame(() => fix(pins));
+      if (tries < 60 && start.getAnimations().some((a) => a.playState === "running")) {
+        requestAnimationFrame(() => fix(pins, tries + 1));
         return;
       }
       const items = pins.allItems || [];
@@ -1052,7 +1073,7 @@
           requestAnimationFrame(() => fix(pins));
         }
       }
-    }).observe(document.documentElement, {
+    }).observe(gBrowser.tabContainer, {
       subtree: true,
       attributes: true,
       attributeOldValue: true,
@@ -1103,7 +1124,7 @@
           update(record.target);
         }
       }
-    }).observe(document.documentElement, {
+    }).observe(gBrowser.tabContainer, {
       subtree: true,
       attributes: true,
       attributeFilter: ["collapsedpinnedtabs"],

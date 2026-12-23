@@ -34,10 +34,18 @@
   // every path, so try those too. Found ones are remembered, since typing asks
   // repeatedly.
   const iconPageCache = new Map();
+  const ICON_CACHE_MAX = 200;
+  const ICON_MISS_TTL_MS = 60000;
 
   async function iconPageFor(spec) {
     if (iconPageCache.has(spec)) {
-      return iconPageCache.get(spec);
+      const entry = iconPageCache.get(spec);
+      if (entry.found || Date.now() - entry.at < ICON_MISS_TTL_MS) {
+        iconPageCache.delete(spec);
+        iconPageCache.set(spec, entry);
+        return entry.found;
+      }
+      iconPageCache.delete(spec);
     }
     let url;
     try {
@@ -52,15 +60,23 @@
       candidates.push(`${url.protocol}//${h}${url.pathname}${url.search}`, `${url.protocol}//${h}/`);
     }
     const found = await knownIconPage([...new Set(candidates)]);
-    // Only found ones are kept: a site visited later gets its icon.
-    if (found) {
-      iconPageCache.set(spec, found);
+    iconPageCache.set(spec, { found: found || null, at: Date.now() });
+    while (iconPageCache.size > ICON_CACHE_MAX) {
+      iconPageCache.delete(iconPageCache.keys().next().value);
     }
     return found;
   }
 
   function showTypedIcon(urlbar, spec) {
-    const value = spec ? `url("page-icon:${spec}")` : "";
+    let safeSpec = "";
+    if (spec) {
+      try {
+        safeSpec = new URL(spec).href.replace(/["\\\r\n]/g, "");
+      } catch (err) {
+        safeSpec = "";
+      }
+    }
+    const value = safeSpec ? `url("page-icon:${safeSpec}")` : "";
     if (urlbar.style.getPropertyValue("--zia-typed-icon") === value) {
       return;
     }
@@ -81,8 +97,9 @@
       return;
     }
     const spec = `https://${host}${match[2] || "/"}`;
-    if (iconPageCache.has(spec)) {
-      showTypedIcon(urlbar, iconPageCache.get(spec));
+    const cached = iconPageCache.get(spec);
+    if (cached && (cached.found || Date.now() - cached.at < ICON_MISS_TTL_MS)) {
+      showTypedIcon(urlbar, cached.found);
       return;
     }
     iconPageFor(spec).then((found) => {
@@ -134,11 +151,18 @@
           action.closest(".urlbarView-row")?.getAttribute("type") === "switchtab") {
         continue;
       }
+      const l10nId = action.getAttribute("data-l10n-id");
       const text = action.textContent || "";
       if (!text || text === name) {
         continue;
       }
-      if (!text.includes(name) && !action.hasAttribute("data-l10n-id")) {
+      // Only shorten default-engine search labels; never overwrite "Visit", secondary engines, or "Sponsored"
+      const isDefaultSearch =
+        l10nId === "urlbar-result-action-search-w-engine" && text.includes(name);
+      if (!isDefaultSearch && !text.includes(name)) {
+        continue;
+      }
+      if (l10nId && l10nId !== "urlbar-result-action-search-w-engine") {
         continue;
       }
       action.removeAttribute("data-l10n-id");
@@ -152,6 +176,8 @@
   let popIconStart = null;
   let popTextGap = null;
   let popLayout = null;
+  let alignRaf = 0;
+  let fitRaf = 0;
 
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -216,7 +242,13 @@
       moved = true;
     }
     if (moved && passesLeft > 0) {
-      requestAnimationFrame(() => alignTypedTextWithRows(results, passesLeft - 1));
+      if (alignRaf) {
+        cancelAnimationFrame(alignRaf);
+      }
+      alignRaf = requestAnimationFrame(() => {
+        alignRaf = 0;
+        alignTypedTextWithRows(results, passesLeft - 1);
+      });
     }
   }
 
@@ -250,7 +282,9 @@
       return;
     }
     popBottomTrim ??= parseFloat(getComputedStyle(urlbar).getPropertyValue("--zia-pop-bottom-trim")) || 0;
-    const scroller = [view, ...view.querySelectorAll("*")].find((el) => el.scrollHeight > el.clientHeight + 1);
+    const scroller = [view, view.querySelector(".urlbarView-body-inner"), view.querySelector(".urlbarView-results")]
+      .filter(Boolean)
+      .find((el) => el.scrollHeight > el.clientHeight + 1);
     if (scroller) {
       root.setAttribute("zia-pop-scrolls", "true");
       // A list that scrolls is cut off at the pop-up's edge, and how far down
@@ -276,7 +310,13 @@
         popBottomTrim = want;
         urlbar.style.setProperty("--zia-pop-bottom-trim", `${want}px`);
         if (passesLeft > 0) {
-          requestAnimationFrame(() => fitPopoverBottom(passesLeft - 1));
+          if (fitRaf) {
+            cancelAnimationFrame(fitRaf);
+          }
+          fitRaf = requestAnimationFrame(() => {
+            fitRaf = 0;
+            fitPopoverBottom(passesLeft - 1);
+          });
         }
       }
       return;
@@ -286,7 +326,13 @@
     if (Math.abs(error) > 0.3 && passesLeft > 0) {
       popBottomTrim += error * POP_STEP;
       urlbar.style.setProperty("--zia-pop-bottom-trim", `${popBottomTrim}px`);
-      requestAnimationFrame(() => fitPopoverBottom(passesLeft - 1));
+      if (fitRaf) {
+        cancelAnimationFrame(fitRaf);
+      }
+      fitRaf = requestAnimationFrame(() => {
+        fitRaf = 0;
+        fitPopoverBottom(passesLeft - 1);
+      });
       return;
     }
     // Still short of the last row once done, as on Windows (something there holds the
@@ -311,18 +357,30 @@
 
     const results = document.getElementById("urlbar-results");
     if (results) {
-      new MutationObserver(() => {
+      let mutRaf = 0;
+      let mutating = false;
+      const runUpdate = () => {
+        mutRaf = 0;
         if (urlbar.hasAttribute("zia-classic")) {
           return;
         }
-        shortenEngineActions(results);
+        mutating = true;
+        try {
+          shortenEngineActions(results);
+        } finally {
+          mutating = false;
+        }
         fillRowIcons(results);
         alignTypedTextWithRows(results);
         fitPopoverBottom();
-        requestAnimationFrame(() => {
-          alignTypedTextWithRows(results);
-          fitPopoverBottom();
-        });
+      };
+      new MutationObserver(() => {
+        if (mutating || urlbar.hasAttribute("zia-classic")) {
+          return;
+        }
+        if (!mutRaf) {
+          mutRaf = requestAnimationFrame(runUpdate);
+        }
       }).observe(results, { childList: true, subtree: true, characterData: true });
 
       new MutationObserver(() => fitPopoverBottom()).observe(urlbar, {

@@ -33,15 +33,6 @@
       }
     };
 
-    // as a switch starts (the space coming in already has its room as it
-    // slides), and once it has settled
-    new MutationObserver((records) => {
-      if (records.some((record) => record.target.localName === "zen-workspace")) {
-        fit();
-        setTimeout(fit, 400);
-      }
-    }).observe(document.getElementById("navigator-toolbox") || root, { subtree: true, attributes: true, attributeFilter: ["active"] });
-
     let watched = null;
     const resize = new ResizeObserver(() => fit());
     const watch = () => {
@@ -52,8 +43,27 @@
         resize.observe(box);
       }
     };
+    // as a switch starts (the space coming in already has its room as it
+    // slides), and once it has settled; also re-check essentials box on switch/DOM change
+    const spaceObs = new MutationObserver((records) => {
+      watch();
+      if (records.some((record) => record.target.localName === "zen-workspace")) {
+        fit();
+        setTimeout(fit, 400);
+      }
+    });
+    spaceObs.observe(document.getElementById("navigator-toolbox") || root, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["active", "hidden"],
+    });
+    window.addEventListener("ZenWorkspacesUIUpdate", watch);
+    window.addEventListener("unload", () => {
+      spaceObs.disconnect();
+      resize.disconnect();
+      window.removeEventListener("ZenWorkspacesUIUpdate", watch);
+    });
     watch();
-    setInterval(watch, 5000);
     fit();
   }
 

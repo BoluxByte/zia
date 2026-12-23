@@ -7,7 +7,7 @@
   --edge: linear-gradient(to bottom right, rgba(255,255,255,.28), rgba(255,255,255,.12) 30%, rgba(255,255,255,.08) 50%, rgba(255,255,255,.12) 70%, rgba(255,255,255,.24));
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --spring: cubic-bezier(0.22, 1.12, 0.36, 1);
-  --img: "https://raw.githubusercontent.com/z1n-k/zia/readme-images/";
+  --img: "https://raw.githubusercontent.com/BoluxByte/zia/readme-images/";
   color-scheme: dark;
 }
 * { box-sizing: border-box; }

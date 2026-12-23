@@ -221,9 +221,11 @@
 
   /* (the page under it as a layer Firefox composites itself, so the blur sees it, while
      it's there: as the cards, 07-hover-cards, not over a video) */
-  :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(#zia-swipe) {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:is(.deck-selected, [zen-split="true"], .zen-glance-background, .zen-glance-overlay):has(#zia-swipe) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 

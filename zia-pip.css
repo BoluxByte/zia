@@ -962,3 +962,20 @@
 :root[zia-peeking] #controls {
   visibility: visible;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[zia-dia] #controls::before,
+  :root[zia-dia] .control-item,
+  :root[zia-dia] #scrubber::-moz-range-thumb,
+  :root[zia-dia] #audio-scrubber::-moz-range-thumb,
+  :root[zia-dia] #controls > #settings,
+  :root[zia-dia] #settings :is(.slider, .slider::before, .font-size-selection, .font-size-selection-radio),
+  :root[zia-picking] .zia-pip-picker,
+  .zia-pip-spot,
+  .zia-pip-sliver,
+  .zia-pip-sliver::after,
+  .player-holder {
+    animation: none !important;
+    transition: none !important;
+  }
+}

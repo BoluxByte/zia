@@ -5,6 +5,7 @@
    file was called, with Undo and close as Zia's small buttons; under it the
    file, as a highlighted pop-up row, with its picture, new name and size.
    Out of the way while the Library or its download stack is open. */
+@media -moz-pref("zia.features.tidy-downloads") {
 #zia-rename-card {
   /* (solid, in the space's own colour, as the music card's is: see-through
      it showed the music card under it, and a fixed grey looked off on a
@@ -145,12 +146,8 @@
 
 /* the file's picture here and in the Library button's corner, in Zia's
    squircle (with an id, to beat the rule that rounds every corner) */
-:root:not(#zia-none) :is(#zia-rename-card .zia-rc-icon, #library-button-badge:not([downloading]), #zen-library-download-list .zen-library-download-badge:not([downloading])) {
+:root:not(#zia-none) #zia-rename-card .zia-rc-icon {
   corner-shape: var(--zia-squircle) !important;
-}
-
-:root:not(#zia-none) #library-button-badge:not([downloading]) {
-  border-radius: calc(4px * var(--zia-squircle-grow)) !important;
 }
 
 .zia-rc-name {
@@ -204,4 +201,14 @@
   &:hover {
     background-color: rgba(255, 255, 255, 0.2);
   }
+}
+}
+
+/* Zen's Library download badges keep Zia's squircle even when Tidy Downloads is off */
+:root:not(#zia-none) :is(#library-button-badge:not([downloading]), #zen-library-download-list .zen-library-download-badge:not([downloading])) {
+  corner-shape: var(--zia-squircle) !important;
+}
+
+:root:not(#zia-none) #library-button-badge:not([downloading]) {
+  border-radius: calc(4px * var(--zia-squircle-grow)) !important;
 }

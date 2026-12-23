@@ -6,7 +6,13 @@ set -eu
 cd "$(dirname "$0")/.."
 
 build() {
-  LC_ALL=C ls "src/$1"/*."$2" | while IFS= read -r part; do cat "$part"; done
+  (
+    LC_ALL=C
+    export LC_ALL
+    for part in "src/$1"/*."$2"; do
+      [ -f "$part" ] && cat "$part"
+    done
+  )
 }
 
 if [ "${1:-}" = "--check" ]; then

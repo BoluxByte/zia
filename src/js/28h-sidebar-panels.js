@@ -329,14 +329,23 @@
       hoveredRow = -1;
       update();
     });
-    for (const type of ["select", "wheel", "keydown", "click", "focus", "blur"]) {
+    for (const type of ["select", "wheel", "keydown", "click", "focus", "blur", "scroll"]) {
       tree.addEventListener(type, update, true);
     }
+    const resizeObs = new win.ResizeObserver(update);
+    resizeObs.observe(tree);
+    const body = tree.treeBody || tree.querySelector("treechildren");
+    const treeObs = new win.MutationObserver(update);
+    treeObs.observe(tree, { attributes: true, childList: true, subtree: true, attributeFilter: ["open", "hidden", "rows", "curpos"] });
+    if (body && body !== tree) {
+      resizeObs.observe(body);
+    }
     win.addEventListener("resize", update);
-    // rows coming and going (a search, a folder opened) and scrolling the
-    // tree itself don't all tell anyone: checked over as well while open
-    const every = win.setInterval(update, 250);
-    win.addEventListener("unload", () => win.clearInterval(every));
+    win.addEventListener("unload", () => {
+      win.removeEventListener("resize", update);
+      resizeObs.disconnect();
+      treeObs.disconnect();
+    });
     update();
   }
 
@@ -562,9 +571,13 @@
       return run.finished.catch(() => {}).then(() => () => run.cancel());
     };
     let wasHidden = box.hidden;
+    let hideGen = 0;
     new MutationObserver(() => {
-      if (wasHidden && !box.hidden && beside()) {
-        slide(true).catch((err) => noteError("sidebar panels: slide in", err));
+      if (wasHidden && !box.hidden) {
+        hideGen++;
+        if (beside()) {
+          slide(true).catch((err) => noteError("sidebar panels: slide in", err));
+        }
       }
       wasHidden = box.hidden;
     }).observe(box, { attributes: true, attributeFilter: ["hidden"] });
@@ -576,9 +589,11 @@
       let sliding = false;
       controller.hide = function (...args) {
         if (sliding || box.hidden || !beside()) {
+          hideGen++;
           return hide.apply(this, args);
         }
         sliding = true;
+        const gen = ++hideGen;
         slide(false)
           .catch((err) => {
             noteError("sidebar panels: slide out", err);
@@ -587,7 +602,9 @@
           .then((undo) => {
             sliding = false;
             try {
-              hide.apply(this, args);
+              if (gen === hideGen && !box.hidden) {
+                hide.apply(this, args);
+              }
             } finally {
               undo?.();
             }

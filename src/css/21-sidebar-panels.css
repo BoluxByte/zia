@@ -218,9 +218,11 @@
    Zia's blurs (the compact sidebar, the hover cards, the address pop-up)
    stopped seeing through to the page. Drawn by Firefox itself, like the
    page is for them (the compositing trick from Floaty UI). */
-#sidebar-box:not([hidden]) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  #sidebar-box:not([hidden]) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 /* On the same side as the tab sidebar (both left, or both right), the two

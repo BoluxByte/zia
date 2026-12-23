@@ -7,18 +7,6 @@
    card on an essential, the split cards and the find bar. The squircle
    corners stay either way. */
 @media not -moz-pref("zia.glass") {
-  :root:not(#zia-none) {
-    --zia-glass-edge-dark: 0 0 transparent;
-    --zia-glass-edge-light: 0 0 transparent;
-    --zia-glass-edge-lit-dark: 0 0 transparent;
-    --zia-glass-edge-soft-light: 0 0 transparent;
-    --zia-glass-edge-thick-dark: 0 0 transparent;
-    --zia-glass-edge-thick-light: 0 0 transparent;
-    --zia-glass-edge: 0 0 transparent;
-    --zia-glass-edge-lit: 0 0 transparent;
-    --zia-glass-edge-thick: 0 0 transparent;
-  }
-
   /* the fine shine round each essential (not the chosen one), the
      Library's sliding tile and its Filter, Clear and Done, as it was: a hairline
      ring, brightest along the middle of each side, fading into the

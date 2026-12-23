@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; media-src https: blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.twitch.tv https://clips.twitch.tv https://player.kick.com https://player.vimeo.com https://geo.dailymotion.com https://www.dailymotion.com; connect-src 'none'; base-uri 'none'; form-action 'none';">
 <title>Multiview</title>
 <link rel="icon" id="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23fff'%3E%3Crect x='1' y='2' width='6' height='5' rx='1.5'/%3E%3Crect x='9' y='2' width='6' height='5' rx='1.5'/%3E%3Crect x='1' y='9' width='6' height='5' rx='1.5'/%3E%3Crect x='9' y='9' width='6' height='5' rx='1.5'/%3E%3C/svg%3E">
 <style>
@@ -250,6 +251,39 @@
   const ZIA_BLUE = "5ab9f5";
   let color = ZIA_BLUE;
 
+  const ID_PATTERNS = {
+    yt: /^[\w-]{6,20}$/,
+    tw: /^[\w-]{1,64}$/,
+    kick: /^[\w-]{1,64}$/,
+    twv: /^\d{1,20}$/,
+    vm: /^\d{1,20}$/,
+    twc: /^[\w-]{1,120}$/,
+    dm: /^[\w-]{1,120}$/,
+  };
+
+  function safeDecode(text) {
+    try {
+      return decodeURIComponent(text);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function validEntryId(kind, id) {
+    if (!id) {
+      return false;
+    }
+    if (kind === "file") {
+      try {
+        const url = new URL(id);
+        return url.protocol === "https:" || url.protocol === "http:";
+      } catch (err) {
+        return false;
+      }
+    }
+    return !!ID_PATTERNS[kind]?.test(id);
+  }
+
   function readEntries() {
     const items = (location.hash.slice(1) || "").split(",").filter(Boolean);
     const token = items.find((item) => item.startsWith("~"));
@@ -259,12 +293,18 @@
       .map((item) => {
         const [body, title] = item.split(";");
         const [head, at] = body.split("@");
-        const [kind, id] = head.split(":");
-        return kind && id
-          ? { kind, id: decodeURIComponent(id), at: Number(at) || 0, title: title ? decodeURIComponent(title) : "" }
-          : null;
+        const [kind, rawId] = head.split(":");
+        if (!kind || !rawId || !KINDS[kind]) {
+          return null;
+        }
+        const id = safeDecode(rawId);
+        if (!validEntryId(kind, id)) {
+          return null;
+        }
+        const decodedTitle = title ? safeDecode(title) : "";
+        return { kind, id, at: Math.max(0, Number(at) || 0), title: decodedTitle || "" };
       })
-      .filter((entry) => entry && KINDS[entry.kind])
+      .filter(Boolean)
       .slice(0, MAX);
   }
 
@@ -285,6 +325,7 @@
     const frame = document.createElement("iframe");
     frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     frame.allowFullscreen = true;
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox");
     frame.referrerPolicy = "strict-origin-when-cross-origin";
     frame.src = src;
     return frame;
@@ -305,7 +346,7 @@
 
   const KINDS = {
     yt: {
-      source: ({ id, at }) => `https://www.youtube.com/watch?v=${id}${at ? `&t=${at}s` : ""}`,
+      source: ({ id, at }) => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}${at ? `&t=${Math.floor(at)}s` : ""}`,
       label: () => "YouTube",
       make(tile) {
         const { id, at } = tile.entry;
@@ -323,8 +364,9 @@
             clearInterval(listen);
           }
         }, 500);
+        tile.cleanup = () => clearInterval(listen);
         tile.onMessage = (origin, data) => {
-          if (!origin.endsWith("youtube.com") || typeof data !== "string") {
+          if ((origin !== "https://www.youtube.com" && origin !== "https://www.youtube-nocookie.com") || typeof data !== "string") {
             return false;
           }
           let message;
@@ -359,13 +401,13 @@
     // Twitch and Kick: their plain embeds. Twitch's scripted player pauses
     // itself after a few seconds when it decides it isn't fully visible.
     tw: {
-      source: ({ id }) => `https://www.twitch.tv/${id}`,
+      source: ({ id }) => `https://www.twitch.tv/${encodeURIComponent(id)}`,
       label: ({ id }) => `twitch.tv/${id}`,
       make: (tile) =>
         reloading((muted) => `https://player.twitch.tv/?channel=${encodeURIComponent(tile.entry.id)}&parent=${HOST}&autoplay=true&muted=${muted}`)(tile),
     },
     twv: {
-      source: ({ id, at }) => `https://www.twitch.tv/videos/${id}${at ? `?t=${hms(at)}` : ""}`,
+      source: ({ id, at }) => `https://www.twitch.tv/videos/${encodeURIComponent(id)}${at ? `?t=${hms(at)}` : ""}`,
       label: () => "Twitch video",
       make: (tile) =>
         reloading(
@@ -374,18 +416,18 @@
         )(tile),
     },
     twc: {
-      source: ({ id }) => `https://clips.twitch.tv/${id}`,
+      source: ({ id }) => `https://clips.twitch.tv/${encodeURIComponent(id)}`,
       label: () => "Twitch clip",
       make: (tile) =>
         reloading((muted) => `https://clips.twitch.tv/embed?clip=${encodeURIComponent(tile.entry.id)}&parent=${HOST}&autoplay=true&muted=${muted}`)(tile),
     },
     kick: {
-      source: ({ id }) => `https://kick.com/${id}`,
+      source: ({ id }) => `https://kick.com/${encodeURIComponent(id)}`,
       label: ({ id }) => `kick.com/${id}`,
       make: (tile) => reloading((muted) => `https://player.kick.com/${encodeURIComponent(tile.entry.id)}?autoplay=true&muted=${muted}`)(tile),
     },
     vm: {
-      source: ({ id, at }) => `https://vimeo.com/${id}${at ? `#t=${at}s` : ""}`,
+      source: ({ id, at }) => `https://vimeo.com/${encodeURIComponent(id)}${at ? `#t=${Math.floor(at)}s` : ""}`,
       label: () => "Vimeo",
       make(tile) {
         const { id, at } = tile.entry;
@@ -416,7 +458,7 @@
       },
     },
     dm: {
-      source: ({ id }) => `https://www.dailymotion.com/video/${id}`,
+      source: ({ id }) => `https://www.dailymotion.com/video/${encodeURIComponent(id)}`,
       label: () => "Dailymotion",
       make: (tile) =>
         reloading(
@@ -577,6 +619,7 @@
     if (!tile) {
       return;
     }
+    tile.cleanup?.();
     tile.el.remove();
     tiles.delete(key);
     order = order.filter((k) => k !== key);
@@ -598,7 +641,9 @@
     const keys = entries.map(keyOf);
     for (const key of [...tiles.keys()]) {
       if (!keys.includes(key)) {
-        tiles.get(key).el.remove();
+        const old = tiles.get(key);
+        old.cleanup?.();
+        old.el.remove();
         tiles.delete(key);
         if (soundKey === key) {
           soundKey = null;

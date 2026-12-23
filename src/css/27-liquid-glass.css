@@ -13,90 +13,99 @@
    round carries the light and dark ones on round the corners, where they
    would otherwise stop short. */
 :root {
-  --zia-glass-edge-dark:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
-    -0.5px 0 0.5px rgba(0, 0, 0, 0.5),
-    0.5px 0 0.5px rgba(0, 0, 0, 0.5),
-    0 0 0.5px 0.25px rgba(0, 0, 0, 0.25);
-  --zia-glass-edge-light:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
-    -0.5px 0 0.5px rgba(0, 0, 0, 0.14),
-    0.5px 0 0.5px rgba(0, 0, 0, 0.14),
-    0 0 0.5px 0.25px rgba(0, 0, 0, 0.06);
-  --zia-glass-edge: var(--zia-glass-edge-dark);
-  /* the same with a faint light line down the sides in place of the dark
-     ones (on the sides only, as they were, so the top and bottom stay as
-     bright as everywhere else), for the find bar and the hover cards,
-     whose dark sides went nowhere against a dark sidebar or page (light
-     mode: just softer dark sides) */
-  --zia-glass-edge-lit-dark:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
-    -0.5px 0 0.5px rgba(255, 255, 255, 0.16),
-    0.5px 0 0.5px rgba(255, 255, 255, 0.16);
-  --zia-glass-edge-soft-light:
-    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
-    inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
-    inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
-    inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
-    -0.5px 0 0.5px rgba(0, 0, 0, 0.08),
-    0.5px 0 0.5px rgba(0, 0, 0, 0.08),
-    0 0 0.5px 0.25px rgba(0, 0, 0, 0.04);
-  --zia-glass-edge-lit: var(--zia-glass-edge-lit-dark);
-  /* a touch thicker (and softer: dimmer lights, lighter dark sides), for
-     the glass tile inside a selected essential, whose thin edge got lost
-     against its colour, and the glance card on an essential */
-  --zia-glass-edge-thick-dark:
-    inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.21),
-    inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.19),
-    inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.075),
-    inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.06),
-    -1px 0 0.5px rgba(0, 0, 0, 0.4),
-    1px 0 0.5px rgba(0, 0, 0, 0.4),
-    0 0 0.5px 0.5px rgba(0, 0, 0, 0.2);
-  --zia-glass-edge-thick-light:
-    inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.66),
-    inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.52),
-    inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.22),
-    inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.16),
-    -1px 0 0.5px rgba(0, 0, 0, 0.11),
-    1px 0 0.5px rgba(0, 0, 0, 0.11),
-    0 0 0.5px 0.5px rgba(0, 0, 0, 0.05);
-  --zia-glass-edge-thick: var(--zia-glass-edge-thick-dark);
+  --zia-glass-edge-dark: 0 0 transparent;
+  --zia-glass-edge-light: 0 0 transparent;
+  --zia-glass-edge: 0 0 transparent;
+  --zia-glass-edge-lit-dark: 0 0 transparent;
+  --zia-glass-edge-soft-light: 0 0 transparent;
+  --zia-glass-edge-lit: 0 0 transparent;
+  --zia-glass-edge-thick-dark: 0 0 transparent;
+  --zia-glass-edge-thick-light: 0 0 transparent;
+  --zia-glass-edge-thick: 0 0 transparent;
   --zia-glass-pop-lift: 0 16px 48px rgba(0, 0, 0, 0.5);
-
-  /* Pressed, light under the pointer, as on Tahoe's buttons: about a
-     seventh white right under it, falling away fast from there (the 30%
-     midpoint) and then softly across the button to a faint wash, so it's
-     clear where it's pressed even on a small tile; on in a couple of
-     frames, following the pointer while held, fading a quarter of a
-     second after it's let go (zia.uc.js marks the press, sets where it is
-     and eases its strength) */
   --zia-glass-press-light: rgba(255, 255, 255, 0.15);
   --zia-glass-press-wash: rgba(255, 255, 255, 0.03);
 }
 
 :root[zia-light] {
-  --zia-glass-edge: var(--zia-glass-edge-light);
-  --zia-glass-edge-lit: var(--zia-glass-edge-soft-light);
-  --zia-glass-edge-thick: var(--zia-glass-edge-thick-light);
   --zia-glass-pop-lift: 0 16px 48px rgba(0, 0, 0, 0.2);
   --zia-glass-press-light: rgba(255, 255, 255, 0.62);
   --zia-glass-press-wash: rgba(255, 255, 255, 0.12);
 }
 
-/* The press light (not on Clear, whose icon is its background picture; on a
-   Library section not yet chosen, its hover tile) */
-:root:not(#zia-none) .tabbrowser-tab[zen-essential][zia-glass-press] > .tab-stack > .tab-background,
-:root:not(#zia-none) zen-library [zia-glass-press]:is(.zen-library-filter-button, .zen-library-filter-done, .zen-library-filter-chip, .zia-library-rail):not(.zia-library-clear),
-:root:not(#zia-none) zen-library .zen-library-tab[zia-glass-press]::before {
-  background-image: radial-gradient(circle 60px at var(--zia-press-x, 50%) var(--zia-press-y, 50%), var(--zia-press-light, transparent), 30%, var(--zia-press-wash, transparent)) !important;
+@media -moz-pref("zia.glass") {
+  :root {
+    --zia-glass-edge-dark:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
+      -0.5px 0 0.5px rgba(0, 0, 0, 0.5),
+      0.5px 0 0.5px rgba(0, 0, 0, 0.5),
+      0 0 0.5px 0.25px rgba(0, 0, 0, 0.25);
+    --zia-glass-edge-light:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
+      -0.5px 0 0.5px rgba(0, 0, 0, 0.14),
+      0.5px 0 0.5px rgba(0, 0, 0, 0.14),
+      0 0 0.5px 0.25px rgba(0, 0, 0, 0.06);
+    --zia-glass-edge: var(--zia-glass-edge-dark);
+    /* the same with a faint light line down the sides in place of the dark
+       ones (on the sides only, as they were, so the top and bottom stay as
+       bright as everywhere else), for the find bar and the hover cards,
+       whose dark sides went nowhere against a dark sidebar or page (light
+       mode: just softer dark sides) */
+    --zia-glass-edge-lit-dark:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.29),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.27),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.11),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.085),
+      -0.5px 0 0.5px rgba(255, 255, 255, 0.16),
+      0.5px 0 0.5px rgba(255, 255, 255, 0.16);
+    --zia-glass-edge-soft-light:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.85),
+      inset 0 -1px 0.5px -0.5px rgba(255, 255, 255, 0.7),
+      inset 0 3px 2px -2px rgba(255, 255, 255, 0.3),
+      inset 0 -3px 2px -2px rgba(255, 255, 255, 0.22),
+      -0.5px 0 0.5px rgba(0, 0, 0, 0.08),
+      0.5px 0 0.5px rgba(0, 0, 0, 0.08),
+      0 0 0.5px 0.25px rgba(0, 0, 0, 0.04);
+    --zia-glass-edge-lit: var(--zia-glass-edge-lit-dark);
+    /* a touch thicker (and softer: dimmer lights, lighter dark sides), for
+       the glass tile inside a selected essential, whose thin edge got lost
+       against its colour, and the glance card on an essential */
+    --zia-glass-edge-thick-dark:
+      inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.21),
+      inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.19),
+      inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.075),
+      inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.06),
+      -1px 0 0.5px rgba(0, 0, 0, 0.4),
+      1px 0 0.5px rgba(0, 0, 0, 0.4),
+      0 0 0.5px 0.5px rgba(0, 0, 0, 0.2);
+    --zia-glass-edge-thick-light:
+      inset 0 1.5px 0.5px -0.5px rgba(255, 255, 255, 0.66),
+      inset 0 -1.5px 0.5px -0.5px rgba(255, 255, 255, 0.52),
+      inset 0 4px 2.5px -2.5px rgba(255, 255, 255, 0.22),
+      inset 0 -4px 2.5px -2.5px rgba(255, 255, 255, 0.16),
+      -1px 0 0.5px rgba(0, 0, 0, 0.11),
+      1px 0 0.5px rgba(0, 0, 0, 0.11),
+      0 0 0.5px 0.5px rgba(0, 0, 0, 0.05);
+    --zia-glass-edge-thick: var(--zia-glass-edge-thick-dark);
+  }
+
+  :root[zia-light] {
+    --zia-glass-edge: var(--zia-glass-edge-light);
+    --zia-glass-edge-lit: var(--zia-glass-edge-soft-light);
+    --zia-glass-edge-thick: var(--zia-glass-edge-thick-light);
+  }
+
+  /* The press light (not on Clear, whose icon is its background picture; on a
+     Library section not yet chosen, its hover tile) */
+  :root:not(#zia-none) .tabbrowser-tab[zen-essential][zia-glass-press] > .tab-stack > .tab-background,
+  :root:not(#zia-none) zen-library [zia-glass-press]:is(.zen-library-filter-button, .zen-library-filter-done, .zen-library-filter-chip, .zia-library-rail):not(.zia-library-clear),
+  :root:not(#zia-none) zen-library .zen-library-tab[zia-glass-press]::before {
+    background-image: radial-gradient(circle 60px at var(--zia-press-x, 50%) var(--zia-press-y, 50%), var(--zia-press-light, transparent), 30%, var(--zia-press-wash, transparent)) !important;
+  }
 }

@@ -1,0 +1,47 @@
+/* Consolidated reduced-motion fallback for Zia UI transitions and ambient animations
+   in files that do not define their own @media (prefers-reduced-motion: reduce) block. */
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    #urlbar,
+    #urlbar > .urlbar-background,
+    #zia-tab-card,
+    #zia-folder-card,
+    #zia-tip-card,
+    #zia-rename-card,
+    #zia-welcome,
+    #zia-welcome *,
+    #zia-loading-bar,
+    .zia-orb,
+    .zia-library-rail,
+    .zen-library-media-item,
+    .zen-media-card,
+    .zen-media-card *,
+    .zia-glance-ghost,
+    .zia-glance-thumb-exit-card,
+    .zia-toolbar-color-overlay,
+    #zen-compact-mode-toolbar,
+    #zen-appcontent-navbar-wrapper,
+    #navigator-toolbox,
+    .zia-site-panel,
+    .zia-new-space-form,
+    .zia-script-notice,
+    findbar,
+    .tabbrowser-tab[zia-morph] > .tab-stack > :is(.tab-background, .tab-content),
+    tab-group[split-view-group][zia-morph] > .tab-group-container
+  ) {
+    animation-duration: 0.01s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
+  }
+
+  :is(
+    .zia-split-zone,
+    #zia-split-drag-picture,
+    .zia-glance-ghost,
+    .zia-library-rail,
+    .zen-media-card .zia-ring-fill
+  ) {
+    transition: none !important;
+  }
+}

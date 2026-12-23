@@ -166,12 +166,6 @@ const ZIA_GLOW_STILL = { gather: 0, offset: 0, stretch: 0, heldLevel: 0, cornerF
 const ziaGlowLive = new Set(); // instances the loop draws
 const ziaGlowAll = new Set(); // every instance not destroyed, for media-query changes
 let ziaGlowRaf = null;
-let ziaGlowLastFrame = 0;
-let ziaGlowPrevTs = 0;
-let ziaGlowHalfRate = false;
-let ziaGlowSkip = false;
-let ziaGlowSlowSince = 0;
-let ziaGlowProbeAt = 0;
 let ziaGlowMotionQuery = null;
 let ziaGlowListening = false;
 let ziaGlowCount = 0;
@@ -394,6 +388,8 @@ function ziaGlowListen() {
       ziaGlowStart();
     }
   });
+  window.addEventListener("blur", ziaGlowStop);
+  window.addEventListener("focus", ziaGlowStart);
 }
 
 // Per theme and scale: the CSS the layers paint with. Everything that moves is a
@@ -614,6 +610,8 @@ function ziaGlowFilterRegion(g, pts, h) {
 }
 
 // The band canvas: a soft halo and four chromatic fringes along the line.
+// Unblurred fringes are batched onto a 1x offscreen scratch canvas, then
+// composited with a single blur pass instead of 17 blurred strokes per frame.
 function ziaGlowDrawBand(g, e, pts, w, h) {
   const { canvas, ctx, cfg } = g;
   if (!ctx) {
@@ -655,37 +653,66 @@ function ziaGlowDrawBand(g, e, pts, w, h) {
   const x0 = pts[0][0];
   const x1 = pts[pts.length - 1][0];
   const k = cfg.bandTail > 0 ? 0.015 : 0.18;
-  const paint = (rgb, a) => {
-    const grad = ctx.createLinearGradient(x0, 0, x1, 0);
+  const makeGrad = (targetCtx, rgb) => {
+    const grad = targetCtx.createLinearGradient(x0, 0, x1, 0);
     grad.addColorStop(0, `rgba(${rgb}, 0)`);
-    grad.addColorStop(k, `rgba(${rgb}, ${a.toFixed(3)})`);
-    grad.addColorStop(1 - k, `rgba(${rgb}, ${a.toFixed(3)})`);
+    grad.addColorStop(k, `rgba(${rgb}, 1)`);
+    grad.addColorStop(1 - k, `rgba(${rgb}, 1)`);
     grad.addColorStop(1, `rgba(${rgb}, 0)`);
     return grad;
   };
-  const trace = (ox, oy) => {
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0] + ox, pts[0][1] + oy);
+  const trace = (targetCtx, ox, oy) => {
+    targetCtx.beginPath();
+    targetCtx.moveTo(pts[0][0] + ox, pts[0][1] + oy);
     for (let i = 1; i < pts.length; i++) {
-      ctx.lineTo(pts[i][0] + ox, pts[i][1] + oy);
+      targetCtx.lineTo(pts[i][0] + ox, pts[i][1] + oy);
     }
   };
+  const sw = Math.max(1, Math.round(w));
+  const sh = Math.max(1, Math.round(h));
+  if (!g.bandScratch) {
+    g.bandScratch = canvas.ownerDocument.createElementNS(ZIA_GLOW_XHTML, "canvas");
+    g.bandScratchCtx = g.bandScratch.getContext("2d");
+  }
+  const sc = g.bandScratch;
+  const sctx = g.bandScratchCtx;
+  if (sc.width !== sw || sc.height !== sh) {
+    sc.width = sw;
+    sc.height = sh;
+  }
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = alpha * 0.3;
   ctx.filter = `blur(${(blur * 3).toFixed(1)}px)`;
-  ctx.strokeStyle = paint(colors.core, alpha * 0.3);
+  ctx.strokeStyle = makeGrad(ctx, colors.core);
   ctx.lineWidth = line * 2.2;
-  trace(0, 0);
+  trace(ctx, 0, 0);
   ctx.stroke();
-  ctx.filter = `blur(${blur.toFixed(1)}px)`;
-  for (const f of fringes) {
-    for (const [lw, la] of passes) {
-      ctx.strokeStyle = paint(f.rgb, alpha * f.a * la);
-      ctx.lineWidth = Math.max(0.6, line * lw);
-      trace(f.ox, f.oy);
-      ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  if (sctx) {
+    sctx.clearRect(0, 0, sw, sh);
+    sctx.lineCap = "round";
+    sctx.lineJoin = "round";
+    const grads = new Map();
+    for (const f of fringes) {
+      let grad = grads.get(f.rgb);
+      if (!grad) {
+        grad = makeGrad(sctx, f.rgb);
+        grads.set(f.rgb, grad);
+      }
+      sctx.strokeStyle = grad;
+      trace(sctx, f.ox, f.oy);
+      for (const [lw, la] of passes) {
+        sctx.globalAlpha = alpha * f.a * la;
+        sctx.lineWidth = Math.max(0.6, line * lw);
+        sctx.stroke();
+      }
     }
+    sctx.globalAlpha = 1;
+    ctx.filter = `blur(${blur.toFixed(1)}px)`;
+    ctx.drawImage(sc, 0, 0, w, h);
   }
   ctx.filter = "none";
 }
@@ -707,11 +734,13 @@ function ziaGlowMotionOf(g) {
 // One frame of one instance: level -> envelope -> geometry -> custom properties.
 function ziaGlowStep(g, ts, reduced) {
   const root = g.root;
-  const w = root.clientWidth;
-  const h = root.clientHeight;
+  const w = g.w || root.clientWidth;
+  const h = g.h || root.clientHeight;
   if (!w || !h) {
     return false;
   }
+  g.w = w;
+  g.h = h;
   const scale = ziaGlowScaleFor(w);
   if (g.dirty || scale !== g.cfg?.scale) {
     ziaGlowBuild(g, scale);
@@ -814,40 +843,23 @@ function ziaGlowStep(g, ts, reduced) {
   return true;
 }
 
-// The shared loop: capped at ~60 fps, every other frame on a device that cannot hold
-// 60 (probing full rate again after 4s), stopped when nothing is left to draw.
+// The shared loop: throttled at 30 fps via setTimeout -> rAF, stopped when
+// nothing is left to draw or window is hidden/unfocused.
+const ZIA_GLOW_FRAME_MS = 1000 / 30;
+let ziaGlowTimer = 0;
+
 function ziaGlowFrame(ts) {
-  ziaGlowRaf = requestAnimationFrame(ziaGlowFrame);
-  const gap = ziaGlowPrevTs ? ts - ziaGlowPrevTs : 0;
-  ziaGlowPrevTs = ts;
-  if (ziaGlowHalfRate) {
-    ziaGlowSkip = !ziaGlowSkip;
-    if (ziaGlowSkip) {
-      return;
-    }
-    if (ts >= ziaGlowProbeAt) {
-      ziaGlowHalfRate = false;
-      ziaGlowSlowSince = 0;
-    }
-  } else if (gap > 22) {
-    if (!ziaGlowSlowSince) {
-      ziaGlowSlowSince = ts;
-    } else if (ts - ziaGlowSlowSince > 500) {
-      ziaGlowHalfRate = true;
-      ziaGlowSkip = false;
-      ziaGlowProbeAt = ts + 4000;
-    }
-  } else {
-    ziaGlowSlowSince = 0;
-  }
-  if (ts - ziaGlowLastFrame < 1000 / 60 - 2) {
+  ziaGlowRaf = null;
+  if (document.hidden || !document.hasFocus()) {
+    ziaGlowStop();
     return;
   }
-  ziaGlowLastFrame = ts;
 
   const reduced = ziaGlowReducedMotion();
   for (const g of ziaGlowLive) {
     if (!g.root.isConnected) {
+      g.io?.disconnect();
+      g.ro?.disconnect();
       ziaGlowLive.delete(g);
       ziaGlowAll.delete(g);
       continue;
@@ -860,30 +872,44 @@ function ziaGlowFrame(ts) {
       g.offAt ||= ts;
       // keep following the settling level while the CSS fade-out runs
       if (reduced || ts - g.offAt > ZIA_GLOW_FADE_OUT_MS) {
+        g.canvas.width = 0;
+        g.canvas.height = 0;
+        if (g.bandScratch) {
+          g.bandScratch.width = 0;
+          g.bandScratch.height = 0;
+        }
         ziaGlowLive.delete(g);
         continue;
       }
     }
     const drawn = ziaGlowStep(g, ts, reduced);
-    if (reduced && drawn) {
-      ziaGlowLive.delete(g); // nothing moves under reduced motion: one still frame
+    if (!drawn || reduced) {
+      ziaGlowLive.delete(g);
     }
   }
   if (!ziaGlowLive.size) {
     ziaGlowStop();
+    return;
   }
+  ziaGlowTimer = setTimeout(() => {
+    ziaGlowTimer = 0;
+    if (ziaGlowLive.size && !document.hidden && document.hasFocus()) {
+      ziaGlowRaf = requestAnimationFrame(ziaGlowFrame);
+    }
+  }, ZIA_GLOW_FRAME_MS);
 }
 
 function ziaGlowStart() {
-  if (ziaGlowRaf == null && ziaGlowLive.size && !document.hidden) {
-    ziaGlowLastFrame = 0;
-    ziaGlowPrevTs = 0;
-    ziaGlowSlowSince = 0;
+  if (ziaGlowRaf == null && !ziaGlowTimer && ziaGlowLive.size && !document.hidden && document.hasFocus()) {
     ziaGlowRaf = requestAnimationFrame(ziaGlowFrame);
   }
 }
 
 function ziaGlowStop() {
+  if (ziaGlowTimer) {
+    clearTimeout(ziaGlowTimer);
+    ziaGlowTimer = 0;
+  }
   if (ziaGlowRaf != null) {
     cancelAnimationFrame(ziaGlowRaf);
     ziaGlowRaf = null;
@@ -985,6 +1011,10 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     bloomWarp,
     canvas,
     ctx: canvas.getContext("2d"),
+    bandScratch: null,
+    bandScratchCtx: null,
+    w: 0,
+    h: 0,
     coreFill,
     filter,
     turbulence,
@@ -1019,13 +1049,18 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
           ziaGlowWake(g);
         }
       },
-      { rootMargin: "256px" }
+      { rootMargin: "0px" }
     );
     g.io.observe(root);
   }
-  // A still frame (reduced motion) is redrawn when the card is resized.
+  // Cache dimensions to avoid per-frame layout reads; redraw still frames on resize.
   if (typeof ResizeObserver === "function") {
-    g.ro = new ResizeObserver(() => {
+    g.ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) {
+        g.w = rect.width;
+        g.h = rect.height;
+      }
       if (g.playing && ziaGlowReducedMotion()) {
         ziaGlowWake(g);
       }

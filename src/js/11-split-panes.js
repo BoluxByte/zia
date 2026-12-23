@@ -235,9 +235,32 @@
     bar.toggleAttribute("light", wantsDarkInk(reading.rgb));
   }
 
-  function colorPaneSoon(container, delay = 60) {
-    if (!container || paneColorTimers.get(container)) {
+  function cleanupPane(container) {
+    if (!container) {
       return;
+    }
+    const load = paneLoads.get(container);
+    if (load?.timer) {
+      clearInterval(load.timer);
+    }
+    paneLoads.delete(container);
+    const colorTimer = paneColorTimers.get(container);
+    if (colorTimer) {
+      clearTimeout(colorTimer);
+    }
+    paneColorTimers.delete(container);
+  }
+
+  function colorPaneSoon(container, delay = 60) {
+    if (!container) {
+      return;
+    }
+    const prev = paneColorTimers.get(container);
+    if (prev && delay > 0) {
+      return;
+    }
+    if (prev) {
+      clearTimeout(prev);
     }
     paneColorTimers.set(
       container,
@@ -262,6 +285,9 @@
     }
   }
 
+  let paneResizeObserver = null;
+  const observedPanes = new WeakSet();
+
   function refreshPanes() {
     paneFrame = null;
     const containers = paneBarsOn() ? splitContainers() : [];
@@ -270,6 +296,11 @@
     for (const bar of gBrowser.tabpanels.querySelectorAll(".zia-pane-bar")) {
       const container = bar.closest(".browserSidebarContainer");
       if (!containers.includes(container)) {
+        cleanupPane(container);
+        if (container && paneResizeObserver) {
+          paneResizeObserver.unobserve(container);
+          observedPanes.delete(container);
+        }
         bar.remove();
       }
     }
@@ -278,20 +309,16 @@
       return;
     }
 
-    let leftmost = null;
     for (const container of containers) {
       if (!container.querySelector(".zia-pane-bar")) {
         createPaneBar(container);
         colorPaneSoon(container, 0);
       }
-      const rect = container.getBoundingClientRect();
-      if (!leftmost || rect.left < leftmost.rect.left - 1 || (Math.abs(rect.left - leftmost.rect.left) <= 1 && rect.top < leftmost.rect.top)) {
-        leftmost = { container, rect };
+      if (paneResizeObserver && !observedPanes.has(container)) {
+        observedPanes.add(container);
+        paneResizeObserver.observe(container);
       }
       updatePaneBar(container);
-    }
-    for (const container of containers) {
-      container.querySelector(".zia-pane-bar")?.toggleAttribute("first", container === leftmost?.container);
     }
     placeWindowButtons(containers);
     placeOpenedAddressBar(containers);
@@ -354,24 +381,31 @@
   // and they're drawn over it.
   function placeWindowButtons(containers) {
     let corner = null;
+    const bottomBar = urlbarAtBottom();
+    const bars = [];
     for (const container of containers) {
       const bar = container.querySelector(".zia-pane-bar");
-      bar?.removeAttribute("window-buttons");
       const rect = bar?.getBoundingClientRect();
-      if (rect && (!corner || rect.top < corner.rect.top - 1 || (Math.abs(rect.top - corner.rect.top) <= 1 && rect.right > corner.rect.right))) {
-        corner = { bar, rect };
+      const boxRect = bottomBar ? container.getBoundingClientRect() : rect;
+      if (bar) {
+        bars.push(bar);
+      }
+      if (rect && boxRect && (!corner || boxRect.top < corner.top - 1 || (Math.abs(boxRect.top - corner.top) <= 1 && boxRect.right > corner.right))) {
+        corner = { bar, rect, top: boxRect.top, right: boxRect.right };
       }
     }
     const box = document.querySelector(
       ":is(#nav-bar, #zen-appcontent-navbar-container) > .titlebar-buttonbox-container"
     );
     const width = box?.getBoundingClientRect().width || 0;
+    for (const bar of bars) {
+      bar.toggleAttribute("window-buttons", !!corner && !!width && bar === corner.bar && !bottomBar);
+    }
     if (!corner || !width) {
       return;
     }
-    corner.bar.setAttribute("window-buttons", "true");
-    root.style.setProperty("--zia-split-buttons-top", `${Math.round(corner.rect.top)}px`);
-    root.style.setProperty("--zia-split-buttons-right", `${Math.round(window.innerWidth - corner.rect.right)}px`);
+    root.style.setProperty("--zia-split-buttons-top", `${Math.round(corner.top)}px`);
+    root.style.setProperty("--zia-split-buttons-right", `${Math.round(window.innerWidth - corner.right)}px`);
     root.style.setProperty("--zia-split-buttons-width", `${Math.ceil(width)}px`);
   }
 
@@ -386,12 +420,19 @@
     if (!panels) {
       return;
     }
-    new MutationObserver(schedulePanes).observe(panels, {
+    if (typeof ResizeObserver === "function") {
+      paneResizeObserver = new ResizeObserver(schedulePanes);
+    }
+    const mo = new MutationObserver(schedulePanes);
+    mo.observe(panels, {
       attributes: true,
       subtree: true,
       attributeFilter: ["zen-split-view", "zen-split"],
     });
     gBrowser.tabContainer.addEventListener("TabSelect", schedulePanes);
+    gBrowser.tabContainer.addEventListener("TabClose", (event) => {
+      cleanupPane(paneOfBrowser(event.target?.linkedBrowser));
+    });
     window.addEventListener("beforecustomization", restorePaneExtensions);
     window.addEventListener("aftercustomization", schedulePanes);
     gBrowser.tabContainer.addEventListener("TabAttrModified", (event) => {
@@ -401,6 +442,13 @@
       }
     });
     window.addEventListener("resize", schedulePanes);
+    window.addEventListener("unload", () => {
+      mo.disconnect();
+      paneResizeObserver?.disconnect();
+      for (const bar of panels.querySelectorAll(".zia-pane-bar")) {
+        cleanupPane(bar.closest(".browserSidebarContainer"));
+      }
+    }, { once: true });
     watchPrefs([PANE_BARS_PREF], schedulePanes);
 
     const { STATE_START, STATE_STOP, STATE_IS_WINDOW } = Ci.nsIWebProgressListener;
@@ -430,7 +478,11 @@
         if (stateFlags & STATE_STOP && stateFlags & STATE_IS_WINDOW) {
           finishPaneLoad(container);
           colorPaneSoon(container, 50);
-          colorPaneSoon(container, 800);
+          setTimeout(() => {
+            if (container.isConnected) {
+              colorPaneBar(container);
+            }
+          }, 800);
         }
       },
     });
